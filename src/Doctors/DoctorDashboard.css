@@ -82,6 +82,9 @@
   margin: 0 auto;
   padding: 1.6rem;
 }
+.doctor-payslip-main { width: min(100%, 780px); }
+.doctor-attendance-main { width: min(100%, 1080px); }
+.doctor-payslip-panel { margin-top: 1rem; }
 
 .doctor-page-heading,
 .doctor-panel-heading {
@@ -186,6 +189,13 @@
 .doctor-alert { margin-bottom: 0.75rem; border: 1px solid; border-radius: 5px; padding: 0.65rem 0.8rem; font-size: 0.76rem; }
 .doctor-alert.error { border-color: #e4c3bc; background: #fff5f2; color: #984438; }
 .doctor-alert.success { border-color: #c1ddce; background: #f1f8f3; color: #386b4c; }
+.doctor-leave-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; padding: 1rem; }
+.doctor-leave-form label { display: grid; gap: 0.25rem; color: #70817a; font-size: 0.68rem; font-weight: 750; }
+.doctor-leave-form input,
+.doctor-leave-form select,
+.doctor-leave-form textarea { box-sizing: border-box; width: 100%; min-height: 36px; border: 1px solid #dce6e2; border-radius: 5px; padding: 0.45rem 0.55rem; color: #38544b; font: inherit; }
+.doctor-leave-form .doctor-leave-reason { grid-column: 1 / -1; }
+.doctor-leave-form .doctor-submit { justify-self: start; }
 .doctor-patient-summary { display: flex; flex-wrap: wrap; gap: 0.55rem; padding: 0.8rem 1rem; }
 .doctor-patient-summary span { border-radius: 4px; padding: 0.4rem 0.55rem; background: #f2f7f5; color: #65776f; font-size: 0.7rem; }
 .doctor-history { margin: 0 1rem 0.8rem; border: 1px solid #e7eeeb; border-radius: 5px; padding: 0.7rem; }
@@ -212,6 +222,20 @@
 .doctor-form-actions { display: flex; justify-content: flex-end; }
 .doctor-submit { border-color: #187361; background: #187361; color: #fff; }
 .doctor-submit:hover { background: #115d50; }
+.doctor-payslip-form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.65rem; padding: 0.85rem 1rem; }
+.doctor-payslip-form label { display: flex; min-width: 150px; flex-direction: column; gap: 0.3rem; color: #63766e; font-size: 0.69rem; font-weight: 700; }
+.doctor-payslip-form input,
+.doctor-payslip-form select { box-sizing: border-box; min-height: 36px; border: 1px solid #d7e1dc; border-radius: 4px; padding: 0.45rem 0.55rem; background: #fff; color: #30483f; font: inherit; font-size: 0.75rem; }
+.doctor-payslip-error { margin: 0 1rem 0.85rem; }
+.doctor-overtime-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; padding: 0.85rem 1rem 0.5rem; }
+.doctor-overtime-form label { display: flex; min-width: 0; flex-direction: column; gap: 0.3rem; color: #63766e; font-size: 0.69rem; font-weight: 700; }
+.doctor-overtime-form input,
+.doctor-overtime-form textarea { box-sizing: border-box; width: 100%; min-height: 36px; border: 1px solid #d7e1dc; border-radius: 4px; padding: 0.45rem 0.55rem; background: #fff; color: #30483f; font: inherit; font-size: 0.75rem; }
+.doctor-overtime-form textarea { min-height: 70px; resize: vertical; }
+.doctor-overtime-form .doctor-overtime-reason,
+.doctor-overtime-form .doctor-submit { grid-column: 1 / -1; justify-self: start; }
+.doctor-overtime-note { margin: 0 1rem 0.8rem; color: #63766e; font-size: 0.72rem; }
+.doctor-overtime-history-title { margin: 0; padding: 0.85rem 1rem; border-top: 1px solid #edf1ef; color: #29433b; font-size: 0.9rem; }
 
 .printable-prescription { display: none; }
 .doctor-medication-prescriber {
@@ -266,6 +290,8 @@
 
 @media (max-width: 760px) {
   .doctor-layout { grid-template-columns: 1fr; }
+  .doctor-leave-form { grid-template-columns: 1fr; }
+  .doctor-leave-form .doctor-leave-reason { grid-column: auto; }
   .doctor-sidebar { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid #dce6e2; padding: 0.45rem; }
   .doctor-sidebar a { flex: 0 0 auto; }
   .doctor-main { padding: 1rem; }

@@ -1,24 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Clock3, Plus, RefreshCw, Trash2, Users } from 'lucide-react';
-import { apiFetch } from '../API/api';
 import { api as payrollApi } from '../payrollDesk/payrollApi';
 import './Operations.css';
-
-async function readResponse(response) {
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || 'Request failed');
-  return data;
-}
 
 const today = (() => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 })();
 const initialForm = { staffId: '', staffName: '', staffRole: '', department: '', shiftDate: today, startTime: '08:00', endTime: '16:00', notes: '' };
-
-const matchesEmployeeType = (role, employeeType) => (
-  employeeType.name === role || employeeType.code === role
-);
 
 export default function StaffShiftsPage() {
   const [shifts, setShifts] = useState([]);
@@ -29,83 +18,71 @@ export default function StaffShiftsPage() {
   const [success, setSuccess] = useState('');
   const [dateFilter, setDateFilter] = useState(today);
   const [form, setForm] = useState(initialForm);
+  const [employees, setEmployees] = useState([]);
   const [employeeTypes, setEmployeeTypes] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
-  const [nurses, setNurses] = useState([]);
-  const [nursesLoading, setNursesLoading] = useState(false);
-  const selectedEmployeeType = employeeTypes.find((type) => matchesEmployeeType(form.staffRole, type));
+  const selectedEmployeeType = employeeTypes.find((type) => type.name === form.staffRole);
   const isNurseRole = selectedEmployeeType?.code?.toUpperCase() === 'NURSE'
     || String(form.staffRole).toLowerCase() === 'nurse';
+  const staffOptions = employees.filter((employee) =>
+    String(employee.role || '').toLowerCase() === String(form.staffRole).toLowerCase());
+  const nursesLoading = optionsLoading;
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
-    try { setShifts(await readResponse(await apiFetch('/staff/shifts'))); }
+    try {
+      const month = dateFilter.slice(0, 7);
+      setShifts((await payrollApi.shiftAttendance(month)).map((shift) => ({
+        ...shift,
+        id: shift.shiftId,
+        staffId: shift.employeeCode,
+        staffName: shift.employeeName,
+        staffRole: shift.employeeRole,
+        shiftDate: shift.workDate,
+        startTime: shift.scheduledStart,
+        endTime: shift.scheduledEnd,
+        status: shift.shiftStatus,
+      })));
+    }
     catch (requestError) { setError(requestError.message || 'Could not load staff shifts'); }
     finally { setLoading(false); }
-  }, []);
+  }, [dateFilter]);
   useEffect(() => { refresh(); }, [refresh]);
 
   useEffect(() => {
     let active = true;
     setOptionsLoading(true);
-    Promise.all([
-      apiFetch('/employee-types').then(readResponse),
-      apiFetch('/departments').then(readResponse),
-    ]).then(([typeData, departmentData]) => {
+    payrollApi.employees().then((employeeData) => {
       if (!active) return;
-      const activeTypes = typeData.filter((type) => String(type.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
-      const activeDepartments = departmentData.filter((department) => String(department.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+      const activeEmployees = employeeData.filter((employee) => employee.code && employee.role);
+      const activeTypes = [...new Set(activeEmployees.map((employee) => employee.role))]
+        .sort((first, second) => first.localeCompare(second))
+        .map((role) => ({ code: role.toUpperCase(), name: role }));
+      const activeDepartments = [...new Set(activeEmployees.map((employee) => employee.department).filter(Boolean))]
+        .sort((first, second) => first.localeCompare(second));
+      setEmployees(activeEmployees);
       setEmployeeTypes(activeTypes);
       setDepartments(activeDepartments);
       setForm((current) => ({
         ...current,
-        staffRole: activeTypes.some((type) => matchesEmployeeType(current.staffRole, type))
+        staffRole: activeTypes.some((type) => type.name === current.staffRole)
           ? current.staffRole : activeTypes.find((type) => type.code === 'NURSE')?.name || activeTypes[0]?.name || '',
-        department: activeDepartments.some((department) => department.name === current.department)
-          ? current.department : activeDepartments[0]?.name || '',
+        department: activeDepartments.includes(current.department)
+          ? current.department : activeDepartments[0] || '',
       }));
     }).catch((requestError) => {
-      if (active) setError(requestError.message || 'Could not load roles and departments');
+      if (active) setError(requestError.message || 'Could not load Payroll employees');
     }).finally(() => {
       if (active) setOptionsLoading(false);
     });
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    if (!isNurseRole) {
-      setNurses([]);
-      setNursesLoading(false);
-      return undefined;
-    }
-    let active = true;
-    setNursesLoading(true);
-    payrollApi.employees()
-      .then((result) => {
-        if (active) {
-          setNurses(result
-            .filter((employee) => employee.code && /\bnurse\b/i.test(employee.role || ''))
-            .map((employee) => ({
-              employeeCode: employee.code,
-              name: employee.name,
-              department: employee.department,
-            })));
-        }
-      })
-      .catch((requestError) => {
-        if (active) setError(`Could not load payroll nurses: ${requestError.message || 'Request failed'}`);
-      })
-      .finally(() => {
-        if (active) setNursesLoading(false);
-      });
-    return () => { active = false; };
-  }, [isNurseRole]);
-
   const saveShift = async (event) => {
     event.preventDefault(); setError(''); setSuccess(''); setBusy(true);
     try {
-      await readResponse(await apiFetch('/staff/shifts', { method: 'POST', body: JSON.stringify(form) }));
+      await payrollApi.createShiftAttendance(form);
       setForm(initialForm); setShowForm(false); setSuccess('Staff shift scheduled.'); await refresh();
     } catch (requestError) { setError(requestError.message); }
     finally { setBusy(false); }
@@ -114,9 +91,8 @@ export default function StaffShiftsPage() {
   const updateStatus = async (shift, status) => {
     setBusy(true); setError(''); setSuccess('');
     try {
-      await readResponse(await apiFetch(`/staff/shifts/${shift.id}`, {
-        method: 'PUT', body: JSON.stringify({ ...shift, status }),
-      }));
+      if (status !== 'CANCELLED') throw new Error('Unsupported shift status update');
+      await payrollApi.cancelShiftAttendance(shift.id);
       setSuccess('Shift status updated.'); await refresh();
     } catch (requestError) { setError(requestError.message); }
     finally { setBusy(false); }
@@ -125,10 +101,7 @@ export default function StaffShiftsPage() {
   const recordAttendance = async (shift, action) => {
     setBusy(true); setError(''); setSuccess('');
     try {
-      const result = await readResponse(await apiFetch(
-        `/staff/shifts/${shift.id}/${action}`,
-        { method: 'POST' },
-      ));
+      const result = await payrollApi.updateShiftAttendance(shift.id, action);
       setSuccess(`${result.staffName} ${action === 'check-in' ? 'checked in' : 'checked out'} successfully.`);
       await refresh();
     } catch (requestError) { setError(requestError.message || 'Could not record doctor attendance'); }
@@ -146,7 +119,7 @@ export default function StaffShiftsPage() {
   return (
     <section className="workflow-page" aria-labelledby="staff-shifts-title">
       <header className="workflow-header">
-        <div><p className="workflow-eyebrow">People operations</p><h1 id="staff-shifts-title">Staff &amp; shift management</h1><p>Schedule staff shifts using nurses from the payroll employee directory.</p></div>
+        <div><p className="workflow-eyebrow">People operations</p><h1 id="staff-shifts-title">Staff &amp; shift management</h1><p>Schedule and track shifts for employees in Payroll.</p></div>
         <button className="workflow-button primary" type="button" onClick={() => { setError(''); setShowForm((shown) => !shown); }}><Plus size={16} /> Schedule shift</button>
       </header>
 
@@ -160,36 +133,34 @@ export default function StaffShiftsPage() {
       </div>
 
       {showForm && <form className="workflow-form-panel" onSubmit={saveShift}>
-        <div className="workflow-panel-heading"><div><h2>Schedule staff shift</h2><p>Nurse shifts use the payroll employee ID. The same nurse can be scheduled for multiple shifts.</p></div><button className="workflow-button subtle" type="button" onClick={() => setShowForm(false)}>Cancel</button></div>
+        <div className="workflow-panel-heading"><div><h2>Schedule staff shift</h2><p>Shift schedules are stored with Payroll employee records.</p></div><button className="workflow-button subtle" type="button" onClick={() => setShowForm(false)}>Cancel</button></div>
         <div className="workflow-form-grid">
-          {isNurseRole
-            ? <label>Nurse<select required value={form.staffId} disabled={nursesLoading} onChange={(event) => {
-              const nurse = nurses.find((entry) => entry.employeeCode === event.target.value);
+          <label>{isNurseRole ? 'Nurse' : 'Employee'}<select required value={form.staffId} disabled={nursesLoading} onChange={(event) => {
+              const nurse = staffOptions.find((entry) => entry.code === event.target.value);
               setForm({
                 ...form,
-                staffId: nurse?.employeeCode || '',
+                staffId: nurse?.code || '',
                 staffName: nurse?.name || '',
                 department: nurse?.department || '',
               });
             }}>
-              <option value="">{nursesLoading ? 'Loading payroll nurses…' : nurses.length ? 'Select a payroll nurse' : 'No payroll nurse employees found'}</option>
-              {nurses.map((nurse) => <option key={nurse.employeeCode} value={nurse.employeeCode}>
-                {nurse.employeeCode} · {nurse.name}
+              <option value="">{nursesLoading ? 'Loading Payroll employees…' : staffOptions.length ? 'Select an employee' : 'No Payroll employees found for this role'}</option>
+              {staffOptions.map((employee) => <option key={employee.code} value={employee.code}>
+                {employee.code} · {employee.name}
               </option>)}
             </select></label>
-            : <label>Staff ID<input required value={form.staffId} onChange={(event) => setForm({ ...form, staffId: event.target.value })} /></label>}
-          <label>Staff name<input required readOnly={isNurseRole} value={form.staffName} onChange={(event) => setForm({ ...form, staffName: event.target.value })} /></label>
+          <label>Staff name<input required readOnly value={form.staffName} /></label>
           <label>Role<select required value={form.staffRole} disabled={optionsLoading || !employeeTypes.length} onChange={(event) => {
             setForm({ ...form, staffRole: event.target.value, staffId: '', staffName: '' });
           }}><option value="">{optionsLoading ? 'Loading roles…' : 'Select role'}</option>
-            {employeeTypes.map((type) => <option key={type.id || type.code} value={type.name}>{type.name}</option>)}
+            {employeeTypes.map((type) => <option key={type.code} value={type.name}>{type.name}</option>)}
           </select></label>
           {isNurseRole
             ? <label>Department<input required readOnly value={form.department} /></label>
             : <label>Department<select required value={form.department} disabled={optionsLoading || !departments.length}
               onChange={(event) => setForm({ ...form, department: event.target.value })}>
               <option value="">{optionsLoading ? 'Loading departments…' : 'Select department'}</option>
-              {departments.map((department) => <option key={department.id || department.code} value={department.name}>{department.name}</option>)}
+              {departments.map((department) => <option key={department} value={department}>{department}</option>)}
             </select></label>}
           <label>Shift date<input required type="date" value={form.shiftDate} onChange={(e) => setForm({ ...form, shiftDate: e.target.value })} /></label>
           <label>Start time<input required type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} /></label>

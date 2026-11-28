@@ -313,7 +313,6 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
   const [wards, setWards] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [nurses, setNurses] = useState([]);
-  const [departments, setDepartments] = useState([]);
   const [rosters, setRosters] = useState([]);
   const [nurseRosters, setNurseRosters] = useState([]);
   const [shiftSwaps, setShiftSwaps] = useState([]);
@@ -336,8 +335,6 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
   const [patientAssignmentFilter, setPatientAssignmentFilter] = useState('all');
   const [patientSearch, setPatientSearch] = useState('');
   const [patientNotes, setPatientNotes] = useState({});
-  const [nurseEmployeeIdDraft, setNurseEmployeeIdDraft] = useState({});
-  const [nurseEmployeeForms, setNurseEmployeeForms] = useState({});
   const [creatingNurseProfileId, setCreatingNurseProfileId] = useState('');
   const [wardForm, setWardForm] = useState({ name: '', type: 'GENERAL', maxPatientsPerNurse: 8, minimumNursesPerShift: 1 });
   const [roomForm, setRoomForm] = useState({ id: '', wardId: '', building: '', floor: '', roomNumber: '', acType: 'NON_AC', category: 'GENERAL', bedCapacity: 1, defaultBedType: 'STANDARD', genderRestriction: 'ANY', status: 'ACTIVE', amenities: '', notes: '' });
@@ -372,8 +369,8 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
   const assignableNurses = useMemo(() => nurses.filter(isAssignableNurse), [nurses]);
   const nurseOptionLabel = (nurse) => {
     const identity = nurse.employeeCode || nurse.accountId || nurse.id || 'No ID';
-    const unavailableReason = nurse.accountOnly ? 'HR link required'
-      : !nurse.employmentActive ? 'HR employee inactive'
+    const unavailableReason = nurse.accountOnly ? 'Clinical profile required'
+      : !nurse.employmentActive ? 'Payroll link required'
         : nurse.profileComplete && nurse.status !== 'ACTIVE' ? 'Profile inactive' : '';
     return `${nurse.name || 'Unnamed nurse'} · ${identity}${unavailableReason ? ` · ${unavailableReason}` : ''}`;
   };
@@ -417,11 +414,6 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
         const results = await Promise.all(paths.map((path) => request(path)));
         [setWards, setRooms, setNurses, setRosters, setAssignments, setUnassignedPatients, setShiftSwaps, setAssignmentBoard, setBedWaitingList]
           .forEach((setter, index) => setter(results[index]));
-        if (roles.some((role) => ['SUPER_ADMIN', 'HOSPITAL_ADMIN', 'CLINIC_ADMIN', 'CRM_EXECUTIVE'].includes(role))) {
-          setDepartments(await request('/departments'));
-        } else {
-          setDepartments([]);
-        }
         if (roles.some((role) => ['SUPER_ADMIN', 'HOSPITAL_ADMIN', 'CLINIC_ADMIN', 'HEAD_NURSE'].includes(role))) {
           setCareRecords(await request('/nursing/care-records'));
         } else {
@@ -460,9 +452,9 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
       setError('Link this nurse employee to a nurse account in Users & access before creating the profile.');
       return;
     }
-    const employeeId = String(nurse.employeeCode || nurseEmployeeIdDraft[nurse.accountId] || '').trim();
-    if (!employeeId) {
-      setError('Enter the existing HR nurse employee ID to link this account.');
+    const employeeCode = String(nurse.employeeCode || '').trim();
+    if (!employeeCode) {
+      setError('Link this nurse account to a Payroll employee in Users & access before creating the clinical profile.');
       return;
     }
     setCreatingNurseProfileId(nurse.employeeCode || nurse.id);
@@ -471,45 +463,19 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
     try {
       const response = await apiFetch(`/nursing/nurses/${encodeURIComponent(nurse.accountId)}/profile`, {
         method: 'PUT',
-        body: JSON.stringify({ employeeId, status: 'ACTIVE' }),
+        body: JSON.stringify({ status: 'ACTIVE' }),
       });
       const profile = await response.json().catch(() => ({}));
       if (!response.ok) {
         throw new Error(profile.message || profile.detail || profile.title || 'Could not create the nurse profile.');
       }
       setNurses((current) => current.map((entry) => (entry.accountId === nurse.accountId
-        ? { ...entry, id: employeeId, employeeCode: employeeId, profile, profileComplete: true,
-          employmentActive: true, employmentStatus: 'ACTIVE', accountOnly: false, status: profile.status || 'ACTIVE' }
+        ? { ...entry, id: employeeCode, profile, profileComplete: true,
+          employmentActive: true, employmentStatus: 'LINKED', accountOnly: false, status: profile.status || 'ACTIVE' }
         : entry)));
-      setNurseEmployeeIdDraft((current) => ({ ...current, [nurse.accountId]: '' }));
-      setSuccess(`Nurse profile created for ${nurse.name || nurse.employeeCode}.`);
+      setSuccess(`Nurse profile created for ${nurse.name || employeeCode}.`);
     } catch (requestError) {
       setError(requestError.message || 'Could not create the nurse profile.');
-    } finally {
-      setCreatingNurseProfileId('');
-    }
-  };
-
-  const createNurseEmployee = async (nurse, form) => {
-    setCreatingNurseProfileId(nurse.id || nurse.accountId);
-    setError('');
-    setSuccess('');
-    try {
-      const created = await request(`/nurse-employee-accounts/${encodeURIComponent(nurse.accountId)}`, {
-        method: 'POST',
-        body: JSON.stringify({
-          firstName: form.firstName || '',
-          lastName: form.lastName || '',
-          mobile: form.mobile || '',
-          departmentId: form.departmentId || '',
-          joiningDate: form.joiningDate || '',
-        }),
-      });
-      setSuccess(`HR nurse employee ${created.employeeCode} created and linked. You can now assign this nurse.`);
-      setNurseEmployeeForms((current) => ({ ...current, [nurse.accountId]: undefined }));
-      await refresh();
-    } catch (requestError) {
-      setError(requestError.message || 'Could not create the HR nurse employee.');
     } finally {
       setCreatingNurseProfileId('');
     }
@@ -807,14 +773,6 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
           <div className="nurse-roster-list">
             {visibleNurses.map((nurse) => {
               const identity = nurse.employeeCode || nurse.accountId || nurse.id;
-              const nurseNameParts = String(nurse.name || '').trim().split(/\s+/).filter(Boolean);
-              const employeeForm = nurseEmployeeForms[nurse.accountId] || {
-                firstName: nurseNameParts[0] || '',
-                lastName: nurseNameParts.slice(1).join(' '),
-                mobile: nurse.mobileNo || '',
-                departmentId: departments[0]?.id || '',
-                joiningDate: '',
-              };
               const isActive = isAssignableNurse(nurse);
               const patientCount = assignmentBoard.filter((entry) => [entry.primary?.nurseId, entry.backup?.nurseId]
                 .includes(nurse.employeeCode) || [entry.primary?.nurseId, entry.backup?.nurseId].includes(nurse.accountId)).length;
@@ -826,45 +784,18 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
                     <small>{[nurse.employeeCode || nurse.id || 'No employee ID', nurse.departmentName].filter(Boolean).join(' · ')}</small></span>
                 </button>
                 <span className={`nurse-roster-status ${isActive ? 'active' : ''}`}>{isActive ? nurseShiftStatus(nurse)
-                  : nurse.accountOnly ? 'HR employee link required' : 'Profile / employment inactive'}</span>
+                  : nurse.accountOnly ? 'Clinical profile required' : 'Payroll link or profile inactive'}</span>
                 <small className="nurse-roster-patients">{patientCount} assigned patient{patientCount === 1 ? '' : 's'}</small>
                 {canCreateNurseProfiles && (nurse.accountOnly || !nurse.employmentActive
                   || !nurse.profileComplete || nurse.status !== 'ACTIVE') && <div className="nurse-roster-profile-action">
-                  {nurse.accountOnly && nurse.accountId ? <>
-                    <input aria-label={`HR employee ID for ${nurse.name}`} value={nurseEmployeeIdDraft[nurse.accountId] || ''}
-                      onChange={(event) => setNurseEmployeeIdDraft((current) => ({ ...current, [nurse.accountId]: event.target.value }))}
-                      placeholder="Existing HR employee ID" />
-                    <button type="button" disabled={creatingNurseProfileId === identity || !nurseEmployeeIdDraft[nurse.accountId]?.trim()} onClick={() => createNurseProfile(nurse)}>
-                      {creatingNurseProfileId === identity ? 'Linking profile…' : 'Link employee & create profile'}
-                    </button>
-                    <details className="nurse-create-hr-record">
-                      <summary>Create HR nurse employee</summary>
-                      <form onSubmit={(event) => { event.preventDefault(); void createNurseEmployee(nurse, employeeForm); }}>
-                        <label>First name<input required value={employeeForm.firstName} onChange={(event) => setNurseEmployeeForms((current) => ({
-                          ...current, [nurse.accountId]: { ...employeeForm, firstName: event.target.value },
-                        }))} /></label>
-                        <label>Last name<input required value={employeeForm.lastName} onChange={(event) => setNurseEmployeeForms((current) => ({
-                          ...current, [nurse.accountId]: { ...employeeForm, lastName: event.target.value },
-                        }))} /></label>
-                        <label>Mobile<input required type="tel" value={employeeForm.mobile} onChange={(event) => setNurseEmployeeForms((current) => ({
-                          ...current, [nurse.accountId]: { ...employeeForm, mobile: event.target.value },
-                        }))} /></label>
-                        <label>Department<select required value={employeeForm.departmentId} onChange={(event) => setNurseEmployeeForms((current) => ({
-                          ...current, [nurse.accountId]: { ...employeeForm, departmentId: event.target.value },
-                        }))}>
-                          <option value="">Select department</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
-                        </select></label>
-                        <label>Joining date<input required type="date" value={employeeForm.joiningDate} onChange={(event) => setNurseEmployeeForms((current) => ({
-                          ...current, [nurse.accountId]: { ...employeeForm, joiningDate: event.target.value },
-                        }))} /></label>
-                        <button type="submit" disabled={creatingNurseProfileId === identity || !departments.length}>
-                          {creatingNurseProfileId === identity ? 'Creating HR employee…' : 'Create and link HR employee'}
-                        </button>
-                        {!departments.length && <small>HR departments could not be loaded.</small>}
-                      </form>
-                    </details>
-                  </> : !nurse.employmentActive
-                    ? <small>Activate this nurse employee in HR first.</small>
+                  {nurse.accountOnly && nurse.accountId
+                    ? nurse.employeeCode
+                      ? <button type="button" disabled={creatingNurseProfileId === identity} onClick={() => createNurseProfile(nurse)}>
+                        {creatingNurseProfileId === identity ? 'Creating clinical profile…' : 'Create clinical profile'}
+                      </button>
+                      : <small>Link this nurse to a Payroll employee in Users &amp; access first.</small>
+                    : !nurse.employmentActive
+                    ? <small>Link this nurse account to an active Payroll employee first.</small>
                     : nurse.accountId && <button type="button" disabled={creatingNurseProfileId === identity} onClick={() => createNurseProfile(nurse)}>
                       {creatingNurseProfileId === identity ? 'Updating profile…' : nurse.profileComplete ? 'Activate profile' : 'Create profile'}
                     </button>}
@@ -907,7 +838,9 @@ export default function WardManagement({ mode = 'nurses', onOpenWards }) {
             <button className="workflow-button primary" disabled={busy} type="submit">Create ward</button>
           </form>
           </>}
-          {!wards.length ? <div className="workflow-empty">No wards set up yet.</div> : <>
+          {!wards.length ? <div className="workflow-empty">{canSetupWards
+            ? 'No wards are set up yet. Create a ward to start adding rooms and beds.'
+            : 'No wards are available yet. Ask a hospital administrator to create a ward and assign your ward roster.'}</div> : <>
             <div className="bed-management-summary">
               {[
                 ['Total beds', bedCounts.total, 'total'],

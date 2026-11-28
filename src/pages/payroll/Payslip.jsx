@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDownToLine } from 'lucide-react';
+import { ArrowDownToLine, Printer } from 'lucide-react';
 import { HrPanelHeading, formatMoney, asArray } from '../hrUi';
 import BrandLogo from '../../components/BrandLogo';
 
@@ -17,7 +17,9 @@ export function PayslipDetails({ payslip, onClose }) {
     : components.filter((item) => String(item.type || item.componentType).toUpperCase() === 'DEDUCTION');
   return <section className="hr-panel hr-payslip">
     <HrPanelHeading title="Payslip" description={`${payslip.payslipNumber || payslip.id || 'Monthly payslip'} · ${payslip.month || ''}`}
-      action={<div className="hr-row-actions">
+      action={<div className="hr-row-actions noprint">
+        <button className="hr-button secondary" type="button" onClick={() => window.print()}>
+          <Printer size={16} /> Print Payslip</button>
         {payslip.onDownload && <button className="hr-button secondary" onClick={() => payslip.onDownload(payslip)}>
           <ArrowDownToLine size={16} /> Download PDF</button>}
         {onClose && <button className="hr-text-button" onClick={onClose}>Close</button>}

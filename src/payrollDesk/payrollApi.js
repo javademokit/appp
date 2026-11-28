@@ -5,7 +5,10 @@ const BASE = (process.env.REACT_APP_PAYROLL_API_URL || "http://localhost:8080/ap
 async function handle(res) {
   if (!res.ok) {
     let msg = res.statusText;
-    try { msg = (await res.json()).message || msg; } catch { /* no body */ }
+    try {
+      const error = await res.json();
+      msg = error.message || error.detail || error.title || msg;
+    } catch { /* no body */ }
     throw new Error(msg);
   }
   return res.status === 204 ? null : res.json();
@@ -49,6 +52,18 @@ async function download(url) {
   return { blob: await response.blob(), fileName };
 }
 
+const toStaffShift = (shift) => ({
+  ...shift,
+  id: shift.shiftId,
+  staffId: shift.employeeCode,
+  staffName: shift.employeeName,
+  staffRole: shift.employeeRole,
+  shiftDate: shift.workDate,
+  startTime: shift.scheduledStart,
+  endTime: shift.scheduledEnd,
+  status: shift.shiftStatus,
+});
+
 export const api = {
   employees: () => req("/employees"),
   employeeRoles: () => req("/employees/roles"),
@@ -83,8 +98,41 @@ export const api = {
 
   attendance: (month) => req(`/attendance?month=${month}`),
   setAttendance: (body) => req("/attendance", "PUT", body),
+  shiftAttendance: (month) => req(`/attendance/shifts?month=${encodeURIComponent(month)}`),
+  myShiftAttendance: async () => (await req("/attendance/shifts/me")).map(toStaffShift),
+  createShiftAttendance: async (shift) => toStaffShift(await req("/attendance/shifts", "POST", {
+    employeeCode: shift.staffId,
+    workDate: shift.shiftDate,
+    scheduledStart: shift.startTime,
+    scheduledEnd: shift.endTime,
+    notes: shift.notes,
+  })),
+  cancelShiftAttendance: async (id) => toStaffShift(
+    await req(`/attendance/shifts/${encodeURIComponent(id)}/cancel`, "PUT", {}),
+  ),
+  updateShiftAttendance: async (id, action) => toStaffShift(
+    await req(`/attendance/shifts/${encodeURIComponent(id)}/${action}`, "POST"),
+  ),
+  myLeaveRequests: () => req("/leaves/me"),
+  requestMyLeave: (body) => req("/leaves/me", "POST", body),
+  leaveRequests: (month) => req(month
+    ? `/leaves?month=${encodeURIComponent(month)}`
+    : "/leaves"),
+  decideLeaveRequest: (id, decision) => req(`/leaves/${encodeURIComponent(id)}/${decision}`, "PUT", {}),
+
+  myOvertimeRequests: () => req("/overtime-requests/mine"),
+  overtimeRequests: () => req("/overtime-requests"),
+  requestOvertime: (body) => req("/overtime-requests", "POST", body),
+  approveOvertimeRequest: (id, body) => req(`/overtime-requests/${encodeURIComponent(id)}/approve`, "PUT", body),
+  rejectOvertimeRequest: (id) => req(`/overtime-requests/${encodeURIComponent(id)}/reject`, "PUT", {}),
+  markOvertimePaid: (id, body) => req(`/overtime-requests/${encodeURIComponent(id)}/pay`, "PUT", body),
+  myOvertimeAllowance: () => req("/overtime-settings/mine"),
+  overtimeSettings: () => req("/overtime-settings"),
+  overtimeRoles: () => req("/overtime-settings/roles"),
+  saveOvertimeSetting: (body) => req("/overtime-settings", "PUT", body),
 
   payroll: (month) => req(`/payroll/${month}`),
+  downloadMyPayslip: (month) => download(`/payroll/me/payslip?month=${encodeURIComponent(month)}`),
   runPayroll: (month) => req(`/payroll/${month}/run`, "POST"),
   runs: () => req("/payroll/runs"),
 

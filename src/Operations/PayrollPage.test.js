@@ -1,9 +1,22 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { apiFetch } from '../API/api';
+import { api as payrollApi } from '../payrollDesk/payrollApi';
 import PayrollPage from '../pages/payroll/PayrollRun';
 
 jest.mock('../API/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../payrollDesk/payrollApi', () => ({ api: {
+  myOvertimeRequests: jest.fn(),
+  overtimeRequests: jest.fn(),
+  requestOvertime: jest.fn(),
+  approveOvertimeRequest: jest.fn(),
+  rejectOvertimeRequest: jest.fn(),
+  markOvertimePaid: jest.fn(),
+  myOvertimeAllowance: jest.fn(),
+  overtimeSettings: jest.fn(),
+  overtimeRoles: jest.fn(),
+  saveOvertimeSetting: jest.fn(),
+} }));
 
 const jsonResponse = (body) => ({
   ok: true,
@@ -18,8 +31,23 @@ describe('PayrollPage', () => {
     window.history.pushState({}, '', '/');
   });
 
+  beforeEach(() => {
+    payrollApi.myOvertimeRequests.mockResolvedValue([]);
+    payrollApi.overtimeRequests.mockResolvedValue([]);
+    payrollApi.requestOvertime.mockResolvedValue({});
+    payrollApi.approveOvertimeRequest.mockResolvedValue({});
+    payrollApi.rejectOvertimeRequest.mockResolvedValue({});
+    payrollApi.markOvertimePaid.mockResolvedValue({});
+    payrollApi.myOvertimeAllowance.mockResolvedValue({
+      employeeRole: 'Nurse', dailyAllowance: 10000, configured: true,
+    });
+    payrollApi.overtimeSettings.mockResolvedValue([]);
+    payrollApi.overtimeRoles.mockResolvedValue(['Doctor', 'Nurse']);
+    payrollApi.saveOvertimeSetting.mockResolvedValue({});
+  });
+
   it('shows the generic HR dashboard and employee onboarding UI', async () => {
-    apiFetch.mockImplementation(async (path, options = {}) => {
+    apiFetch.mockImplementation(async (path) => {
       const responses = {
         '/users/me': { username: 'hr-user', roles: ['HR'] },
         '/hr/dashboard': {
@@ -522,56 +550,92 @@ describe('PayrollPage', () => {
   it('lets employees submit an overtime allowance request for review', async () => {
     apiFetch.mockImplementation(async (path, options = {}) => {
       if (path === '/users/me') return jsonResponse({ username: 'nurse-one', roles: ['NURSE'] });
-      if (path === '/overtime-allowances' && options.method === 'POST') {
-        return jsonResponse({ id: 'ot-1', status: 'PENDING' });
-      }
-      if (path === '/overtime-allowances/mine') return jsonResponse([]);
       return jsonResponse({});
     });
 
     render(<PayrollPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Overtime allowances' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Request allowance' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Request overtime' }));
     const overtimeDate = new Date().toISOString().slice(0, 10);
     fireEvent.change(screen.getByLabelText(/Overtime date/), { target: { value: overtimeDate } });
     fireEvent.change(screen.getByLabelText(/Hours/), { target: { value: '2.5' } });
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Emergency ward coverage' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit overtime request' }));
 
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/overtime-allowances', expect.objectContaining({
-      method: 'POST',
-      body: JSON.stringify({
-        overtimeDate,
-        hours: 2.5,
-        reason: 'Emergency ward coverage',
-      }),
-    })));
+    await waitFor(() => expect(payrollApi.requestOvertime).toHaveBeenCalledWith({
+      overtimeDate,
+      hours: 2.5,
+      reason: 'Emergency ward coverage',
+    }));
   });
 
-  it('lets HR set the approved allowance amount for a pending request', async () => {
+  it('lets HR approve overtime for optional inclusion in salary', async () => {
     const pending = {
-      id: 'ot-1', employeeName: 'Anita Singh', employeeCode: 'EMP-10026', month: '2026-10',
+      id: 'ot-1', employeeName: 'Anita Singh', employeeCode: 'EMP-10026', employeeRole: 'Nurse',
+      payrollMonth: '2026-10', dailyAllowance: 10000,
       overtimeDate: '2026-10-04', hours: 2.5, reason: 'Emergency ward coverage', status: 'PENDING',
     };
     apiFetch.mockImplementation(async (path, options = {}) => {
       if (path === '/users/me') return jsonResponse({ username: 'hr-user', roles: ['HR'] });
-      if (path.startsWith('/overtime-allowances?month=')) return jsonResponse([pending]);
-      if (path === '/overtime-allowances/ot-1/approve' && options.method === 'PUT') {
-        return jsonResponse({ ...pending, status: 'APPROVED', approvedAmount: 1250.75 });
-      }
+      return jsonResponse({});
+    });
+    payrollApi.overtimeRequests.mockResolvedValue([pending]);
+
+    render(<PayrollPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Overtime allowances' }));
+    expect(await screen.findByText('Anita Singh')).toBeInTheDocument();
+    expect(screen.getByLabelText('Include in salary instead of separate payment')).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText('Include in salary instead of separate payment'));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve Anita Singh' }));
+
+    await waitFor(() => expect(payrollApi.approveOvertimeRequest).toHaveBeenCalledWith(
+      'ot-1', { includeInPayroll: true },
+    ));
+  });
+
+  it('lets HR set a daily overtime allowance for a Payroll employee role', async () => {
+    apiFetch.mockImplementation(async (path) => {
+      if (path === '/users/me') return jsonResponse({ username: 'hr-user', roles: ['HR'] });
       return jsonResponse({});
     });
 
     render(<PayrollPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Overtime allowances' }));
-    expect(await screen.findByText('Anita Singh')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Approved amount for Anita Singh'), { target: { value: '1250.75' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Approve Anita Singh' }));
+    fireEvent.change(await screen.findByLabelText('Payroll role'), { target: { value: 'Doctor' } });
+    fireEvent.change(screen.getByLabelText('Allowance per overtime day'), { target: { value: '10000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save allowance' }));
 
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
-      '/overtime-allowances/ot-1/approve',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ approvedAmount: '1250.75' }) }),
-    ));
+    await waitFor(() => expect(payrollApi.saveOvertimeSetting).toHaveBeenCalledWith({
+      employeeRole: 'Doctor',
+      dailyAllowance: 10000,
+    }));
+  });
+
+  it('records a completed separate overtime payout with its date and reference', async () => {
+    const approved = {
+      id: 'ot-2', employeeName: 'Anita Singh', employeeCode: 'EMP-10026', payrollMonth: '2026-10',
+      overtimeDate: '2026-10-04', hours: 2.5, reason: 'Emergency ward coverage',
+      status: 'APPROVED', approvedAmount: 1250.75, includeInPayroll: false,
+    };
+    apiFetch.mockImplementation(async (path) => {
+      if (path === '/users/me') return jsonResponse({ username: 'hr-user', roles: ['HR'] });
+      return jsonResponse({});
+    });
+    payrollApi.overtimeRequests.mockResolvedValue([approved]);
+
+    render(<PayrollPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Overtime allowances' }));
+    fireEvent.change(screen.getByLabelText('Payment reference for Anita Singh'), {
+      target: { value: 'BANK-REF-01' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark paid Anita Singh' }));
+
+    const paymentDate = new Date();
+    const today = `${paymentDate.getFullYear()}-${String(paymentDate.getMonth() + 1).padStart(2, '0')}-${String(paymentDate.getDate()).padStart(2, '0')}`;
+    await waitFor(() => expect(payrollApi.markOvertimePaid).toHaveBeenCalledWith('ot-2', {
+      paymentDate: today,
+      paymentReference: 'BANK-REF-01',
+    }));
   });
 
   it('previews employee pay and lets the maker request payroll approval', async () => {

@@ -1,8 +1,21 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { apiFetch } from '../API/api';
+import { api as payrollApi } from '../payrollDesk/payrollApi';
 import DoctorDashboard from './DoctorDashboard';
 
 jest.mock('../API/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../payrollDesk/payrollApi', () => ({ api: {
+  downloadMyPayslip: jest.fn(),
+  myLeaveRequests: jest.fn().mockResolvedValue([]),
+  requestMyLeave: jest.fn(),
+  myShiftAttendance: jest.fn().mockResolvedValue([]),
+  updateShiftAttendance: jest.fn(),
+  myOvertimeRequests: jest.fn().mockResolvedValue([]),
+  myOvertimeAllowance: jest.fn().mockResolvedValue({
+    employeeRole: 'Doctor', dailyAllowance: 10000, configured: true,
+  }),
+  requestOvertime: jest.fn(),
+} }));
 jest.mock('react-router-dom', () => ({
   useNavigate: () => jest.fn(),
 }), { virtual: true });
@@ -21,6 +34,17 @@ const appointment = {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
+  window.history.replaceState(null, '', '/');
+});
+
+beforeEach(() => {
+  payrollApi.myLeaveRequests.mockResolvedValue([]);
+  payrollApi.myShiftAttendance.mockResolvedValue([]);
+  payrollApi.myOvertimeRequests.mockResolvedValue([]);
+  payrollApi.myOvertimeAllowance.mockResolvedValue({
+    employeeRole: 'Doctor', dailyAllowance: 10000, configured: true,
+  });
+  payrollApi.requestOvertime.mockResolvedValue({});
 });
 
 test('doctor reviews a linked patient and completes a consultation using persisted clinical fields', async () => {
@@ -94,7 +118,7 @@ test('doctor reviews a linked patient and completes a consultation using persist
   expect(await screen.findByText('Dr. Example')).toBeInTheDocument();
   expect(screen.getByText('Doctor appointments')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'My payroll' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'My payslips' })).toHaveAttribute('href', '/PayrollPortal');
+  expect(screen.getByRole('link', { name: 'Download payslip' })).toHaveAttribute('href', '#doctor-payslips');
   expect(screen.getByText('2026-10-02')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Open patient' }));
 
@@ -170,6 +194,33 @@ test('explains when a restarted backend has expired the doctor session', async (
   );
 });
 
+test('keeps the doctor name and assigned patients visible when Payroll attendance is unavailable', async () => {
+  apiFetch.mockImplementation(async (path) => {
+    if (path === '/doctor-portal/dashboard') {
+      return {
+        ok: true,
+        json: async () => ({
+          doctor: { id: 'doctor-1', doctorName: 'Dr. Example' },
+          appointments: [appointment],
+          waitingCount: 1,
+          followUpCount: 0,
+        }),
+      };
+    }
+    if (path === '/doctor-portal/medications') {
+      return { ok: true, json: async () => [] };
+    }
+    throw new Error(`Unexpected API request: ${path}`);
+  });
+  payrollApi.myShiftAttendance.mockRejectedValue(new Error('Payroll attendance is unavailable'));
+
+  render(<DoctorDashboard />);
+
+  expect(await screen.findByText('Dr. Example')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /Aadi Patient/ })).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Payroll attendance is unavailable');
+});
+
 test('shows the linked doctor ID and department and searches only assigned patients', async () => {
   apiFetch.mockImplementation(async (path) => {
     if (path === '/doctor-portal/dashboard') {
@@ -207,7 +258,7 @@ test('shows the linked doctor ID and department and searches only assigned patie
   expect(screen.getByRole('button', { name: /Aadi Patient/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Second Patient/ })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Apply overtime' })).toHaveAttribute(
-    'href', '/PayrollPortal?section=overtime-allowances',
+    'href', '#doctor-overtime',
   );
 
   fireEvent.change(screen.getByRole('searchbox', { name: 'Find patient' }), {
@@ -218,7 +269,7 @@ test('shows the linked doctor ID and department and searches only assigned patie
   expect(screen.getByRole('button', { name: /Second Patient/ })).toBeInTheDocument();
 });
 
-test('doctor can check in to their assigned shift and open their overtime request page', async () => {
+test('doctor can check in and submit an overtime request from the doctor workspace', async () => {
   const date = new Date();
   const today = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const shift = {
@@ -239,27 +290,44 @@ test('doctor can check in to their assigned shift and open their overtime reques
       }) };
     }
     if (path === '/doctor-portal/medications') return { ok: true, json: async () => [] };
-    if (path === '/staff/shifts/mine') {
-      return { ok: true, json: async () => [shift] };
-    }
-    if (path === '/staff/shifts/mine/shift-1/check-in' && options.method === 'POST') {
-      return { ok: true, json: async () => ({ ...shift, status: 'ON_DUTY' }) };
-    }
     throw new Error(`Unexpected API request: ${path}`);
   });
+  payrollApi.myShiftAttendance.mockResolvedValue([shift]);
+  payrollApi.updateShiftAttendance.mockResolvedValue({ ...shift, status: 'ON_DUTY' });
 
   render(<DoctorDashboard />);
 
+  fireEvent.click(await screen.findByRole('link', { name: 'Attendance & leave' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Check in' }));
 
-  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
-    '/staff/shifts/mine/shift-1/check-in', { method: 'POST' },
+  await waitFor(() => expect(payrollApi.updateShiftAttendance).toHaveBeenCalledWith(
+    'shift-1', 'check-in',
   ));
   expect(await screen.findByText('Shift check-in recorded.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Check in' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Apply overtime' })).toHaveAttribute(
-    'href', '/PayrollPortal?section=overtime-allowances',
+    'href', '#doctor-overtime',
   );
+
+  fireEvent.click(screen.getByRole('link', { name: 'Apply overtime' }));
+  expect(await screen.findByRole('heading', { name: 'Apply for overtime' })).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), {
+    target: { value: 'Emergency shift coverage' },
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Hours worked' }), {
+    target: { value: '2' },
+  });
+  fireEvent.change(screen.getByLabelText('Overtime date'), {
+    target: { value: today },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit overtime request' }));
+
+  await waitFor(() => expect(payrollApi.requestOvertime).toHaveBeenCalledWith({
+    overtimeDate: today,
+    hours: 2,
+    reason: 'Emergency shift coverage',
+  }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Overtime request sent to Payroll for approval.');
 });
 
 test('doctor can review and print an earlier prescription for an assigned patient', async () => {
@@ -333,4 +401,109 @@ test('shows the backend reason when the doctor profile is not linked', async () 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'No doctor profile is linked to this account. Contact your hospital administrator.',
   );
+});
+
+test('shows only the payslip view within DoctorDashboard and downloads the selected payslip', async () => {
+  apiFetch.mockImplementation(async (path) => {
+    if (path === '/doctor-portal/dashboard') {
+      return { ok: true, json: async () => ({
+        doctor: { id: 'doctor-1', doctorName: 'Dr. Example' },
+        appointments: [],
+        waitingCount: 0,
+        followUpCount: 0,
+      }) };
+    }
+    if (path === '/doctor-portal/medications') return { ok: true, json: async () => [] };
+    if (path === '/staff/shifts/mine') return { ok: true, json: async () => [] };
+    throw new Error(`Unexpected API request: ${path}`);
+  });
+  payrollApi.downloadMyPayslip.mockResolvedValue({
+    blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+    fileName: 'payslip-2026-10.pdf',
+  });
+  Object.defineProperty(window.URL, 'createObjectURL', {
+    configurable: true,
+    value: jest.fn(() => 'blob:payslip'),
+  });
+  Object.defineProperty(window.URL, 'revokeObjectURL', {
+    configurable: true,
+    value: jest.fn(),
+  });
+  jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  render(<DoctorDashboard />);
+  expect(await screen.findByText('Dr. Example')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: 'Download payslip' }));
+  expect(screen.getByRole('heading', { name: 'Download payslip', level: 1 })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Doctor appointments' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Assigned patients' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '#doctor-dashboard');
+  fireEvent.change(screen.getByLabelText('Payslip month'), { target: { value: '10' } });
+  fireEvent.change(screen.getByLabelText('Payslip year'), { target: { value: '2026' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Download payslip' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Payslip for October 2026 downloaded.');
+  expect(payrollApi.downloadMyPayslip).toHaveBeenCalledWith('2026-10');
+  expect(window.URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+  expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled();
+  expect(window.location.pathname).not.toBe('/PayrollPortal');
+
+  fireEvent.click(screen.getByRole('link', { name: 'Back to dashboard' }));
+  expect(await screen.findByRole('heading', { name: 'Doctor appointments' })).toBeInTheDocument();
+});
+
+test('shows payroll API errors when no processed payslip is available', async () => {
+  apiFetch.mockImplementation(async (path) => {
+    if (path === '/doctor-portal/dashboard') {
+      return { ok: true, json: async () => ({
+        doctor: { id: 'doctor-1', doctorName: 'Dr. Example' },
+        appointments: [],
+        waitingCount: 0,
+        followUpCount: 0,
+      }) };
+    }
+    if (path === '/doctor-portal/medications') return { ok: true, json: async () => [] };
+    if (path === '/staff/shifts/mine') return { ok: true, json: async () => [] };
+    throw new Error(`Unexpected API request: ${path}`);
+  });
+  payrollApi.downloadMyPayslip.mockRejectedValue(new Error('A processed payslip is not available for 2026-10'));
+
+  render(<DoctorDashboard />);
+  expect(await screen.findByText('Dr. Example')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: 'Download payslip' }));
+  expect(screen.getByRole('heading', { name: 'Download payslip', level: 1 })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Payslip month'), { target: { value: '10' } });
+  fireEvent.change(screen.getByLabelText('Payslip year'), { target: { value: '2026' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Download payslip' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'A processed payslip is not available for 2026-10',
+  );
+});
+
+test('direct payslip link hides patient information but keeps DoctorDashboard navigation', async () => {
+  apiFetch.mockImplementation(async (path) => {
+    if (path === '/doctor-portal/dashboard') {
+      return { ok: true, json: async () => ({
+        doctor: { id: 'doctor-1', doctorName: 'Dr. Example' },
+        appointments: [appointment],
+        waitingCount: 1,
+        followUpCount: 0,
+      }) };
+    }
+    if (path === '/doctor-portal/medications') return { ok: true, json: async () => [] };
+    if (path === '/staff/shifts/mine') return { ok: true, json: async () => [] };
+    throw new Error(`Unexpected API request: ${path}`);
+  });
+  window.history.replaceState(null, '', '/DoctorDashboard#doctor-payslips');
+
+  render(<DoctorDashboard />);
+
+  expect(await screen.findByRole('heading', { name: 'Download payslip', level: 1 })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Doctor appointments' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Assigned patients' })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Payslip month')).toBeInTheDocument();
+  expect(apiFetch).toHaveBeenCalledWith('/doctor-portal/dashboard');
+  expect(window.location.pathname).toBe('/DoctorDashboard');
+  expect(screen.getByRole('link', { name: 'Back to dashboard' })).toBeInTheDocument();
 });

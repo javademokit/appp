@@ -35,16 +35,12 @@ class Doctors extends Component {
 
   fetchDoctors = async () => {
     try {
-      const [doctorsResponse, employeesResponse, payrollResult] = await Promise.all([
+      const [doctorsResponse, payrollResult] = await Promise.all([
         apiFetch('/doctors'),
-        apiFetch('/doctors/employees'),
         payrollApi.employees().then((employees) => ({ employees })).catch((error) => ({ error })),
       ]);
-      if (!doctorsResponse.ok || !employeesResponse.ok) throw new Error('Could not load doctors');
-      const [doctorProfiles, hrDoctorEmployees] = await Promise.all([
-        doctorsResponse.json(),
-        employeesResponse.json(),
-      ]);
+      if (!doctorsResponse.ok) throw new Error('Could not load doctors');
+      const doctorProfiles = await doctorsResponse.json();
       const payrollDoctorEmployees = (Array.isArray(payrollResult.employees) ? payrollResult.employees : [])
         .filter((employee) => /doctor|consultant/i.test(employee.role || ''))
         .map((employee) => ({
@@ -79,14 +75,7 @@ class Doctors extends Component {
         ...doctorProfiles.filter((doctor) =>
           !doctor.payrollEmployeeCode || !payrollCodes.has(doctor.payrollEmployeeCode)),
       ];
-      const doctorEmployees = [
-        ...hrDoctorEmployees.map((employee) => ({
-          ...employee,
-          source: 'HR',
-          selectionId: String(employee.id),
-        })),
-        ...payrollDoctorEmployees,
-      ];
+      const doctorEmployees = payrollDoctorEmployees;
       const errorMessage = payrollResult.error
         ? `Payroll doctors could not be loaded: ${payrollResult.error.message || 'Access is unavailable.'}`
         : '';
@@ -181,12 +170,10 @@ class Doctors extends Component {
 
     try {
       const employedDoctor = doctorType === 'EMPLOYEE';
-      const payrollDoctor = employedDoctor && selectedEmployee.source === 'PAYROLL';
+      const payrollDoctor = employedDoctor;
       const url = payrollDoctor
         ? `/doctors/payroll-employees/${encodeURIComponent(selectedEmployee.employeeCode)}/schedule`
-        : employedDoctor
-          ? `/doctors/employees/${encodeURIComponent(selectedEmployeeId)}/schedule`
-          : '/doctors';
+        : '/doctors';
       const method = employedDoctor ? 'PUT' : 'POST';
       const body = payrollDoctor ? {
         doctorName: selectedEmployee.doctorName,
@@ -418,7 +405,7 @@ class Doctors extends Component {
               <form onSubmit={(event) => { event.preventDefault(); this.handleCreateDoctor(); }}>
                 <div className="doctor-form-grid">
                   <label>Doctor type<select aria-label="Doctor type" value={doctorType} onChange={this.handleDoctorTypeChange}>
-                    <option value="EMPLOYEE">Payroll / HR doctor employee</option>
+                    <option value="EMPLOYEE">Payroll doctor employee</option>
                     <option value="NON_EMPLOYEE">Non-employee doctor</option>
                   </select></label>
                   {doctorType === 'EMPLOYEE' && <label>Doctor employee<select required aria-label="Doctor employee"
@@ -426,7 +413,7 @@ class Doctors extends Component {
                     <option value="">Select a doctor employee</option>
                     {doctorEmployees.map((employee) => <option key={employee.selectionId || employee.id}
                       value={employee.selectionId || employee.id}>
-                      {employee.doctorName} · {employee.employeeCode}{employee.source === 'PAYROLL' ? ' · Payroll' : ''}
+                      {employee.doctorName} · {employee.employeeCode} · Payroll
                     </option>)}
                   </select></label>}
                   <label>Full name<input required name="doctorName" value={newDoctor.doctorName}

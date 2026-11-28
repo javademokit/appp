@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { apiFetch } from '../API/api';
+import { api as payrollApi } from '../payrollDesk/payrollApi';
 import UserAccessPage from './UserAccessPage';
 
 jest.mock('../API/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../payrollDesk/payrollApi', () => ({ api: { employees: jest.fn() } }));
+
+beforeEach(() => payrollApi.employees.mockResolvedValue([]));
 
 afterEach(() => jest.clearAllMocks());
 
@@ -127,10 +131,40 @@ test('administrator can manually create a patient login and patient profile', as
   expect(await screen.findByText(/Patient account patient-one created/)).toBeInTheDocument();
 });
 
-test('administrator can create a doctor login and availability profile together', async () => {
+test('administrator cannot create a doctor login without a Payroll Desk employee link', async () => {
+  apiFetch.mockImplementation(async (path) => {
+    if (path === '/users/me') {
+      return { ok: true, json: async () => ({ username: 'admin-one', roles: ['HOSPITAL_ADMIN'] }) };
+    }
+    if (path === '/nursing/nurses') return { ok: true, json: async () => [] };
+    if (path === '/users') return { ok: true, json: async () => [] };
+    return { ok: false, json: async () => ({ message: 'Unexpected request' }) };
+  });
+
+  render(<UserAccessPage />);
+  fireEvent.change(await screen.findByLabelText('User ID'), { target: { value: 'doctor-one' } });
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'doctor@example.test' } });
+  fireEvent.change(screen.getByLabelText('Temporary password'), { target: { value: 'StrongDoctorPass2026' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'DOCTOR' }));
+  fireEvent.submit(screen.getByRole('button', { name: 'Create staff account' }).closest('form'));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Select a doctor employee from Payroll Desk.');
+  expect(apiFetch).not.toHaveBeenCalledWith('/users/staff', expect.anything());
+});
+
+test('administrator links a new doctor account to the selected Payroll Desk employee ID', async () => {
+  const employees = [{
+    id: 11,
+    code: 'DT-000042',
+    name: 'Dr. Example',
+    department: 'Cardiology',
+    role: 'Doctor',
+    phone: '5551234567',
+  }];
+  payrollApi.employees.mockResolvedValue(employees);
   apiFetch.mockImplementation(async (path, options = {}) => {
     if (path === '/users/staff' && options.method === 'POST') {
-      return { ok: true, json: async () => ({ userId: 'doctor-one' }) };
+      return { ok: true, json: async () => ({ userId: 'doctor-account' }) };
     }
     if (path === '/users/me') {
       return { ok: true, json: async () => ({ username: 'admin-one', roles: ['HOSPITAL_ADMIN'] }) };
@@ -142,52 +176,90 @@ test('administrator can create a doctor login and availability profile together'
   });
 
   render(<UserAccessPage />);
-  fireEvent.change(await screen.findByLabelText('User ID'), { target: { value: 'doctor-one' } });
-  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'doctor@example.test' } });
+  fireEvent.change(await screen.findByLabelText('User ID'), { target: { value: 'doctor-account' } });
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'dt@example.test' } });
   fireEvent.change(screen.getByLabelText('Temporary password'), { target: { value: 'StrongDoctorPass2026' } });
   fireEvent.click(screen.getByRole('checkbox', { name: 'DOCTOR' }));
-  fireEvent.change(screen.getByLabelText('Doctor profile'), { target: { value: 'new' } });
-  fireEvent.change(screen.getByLabelText('Doctor full name'), { target: { value: 'Dr. Example' } });
-  fireEvent.change(screen.getByLabelText('Specialty'), { target: { value: 'Cardiology' } });
-  fireEvent.change(screen.getByLabelText('Available time slots'), { target: { value: '09:00, 09:30' } });
+  fireEvent.change(await screen.findByLabelText('Payroll doctor employee'), { target: { value: 'DT-000042' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create staff account' }));
 
   await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/users/staff', {
     method: 'POST',
     body: JSON.stringify({
-      userId: 'doctor-one',
-      emailId: 'doctor@example.test',
+      userId: 'doctor-account',
+      emailId: 'dt@example.test',
       mobileNo: '',
       password: 'StrongDoctorPass2026',
       roles: ['CRM_EXECUTIVE', 'DOCTOR'],
-      doctorProfile: {
-        doctorName: 'Dr. Example',
-        doctorSpecialistName: 'Cardiology',
-        doctorMobileNo: '',
-        doctorDestination: '',
-        doctorAvailabletime: ['09:00', '09:30'],
-        doctorfee: 0,
-      },
+      payrollEmployeeCode: 'DT-000042',
     }),
   }));
-  expect(await screen.findByText(/Staff account doctor-one created/)).toBeInTheDocument();
+  expect(await screen.findByText(/Staff account doctor-account created/)).toBeInTheDocument();
 });
 
-test('shows backend doctor-profile validation details instead of a generic request error', async () => {
+test('administrator links an existing doctor login to a Payroll Desk employee', async () => {
+  const payrollEmployee = {
+    id: 11,
+    code: 'DT-000042',
+    name: 'Dr. Example',
+    department: 'Cardiology',
+    role: 'Doctor',
+  };
+  payrollApi.employees.mockResolvedValue([payrollEmployee]);
+  apiFetch.mockImplementation(async (path, options = {}) => {
+    if (path === '/users/shyam/doctor-profile' && options.method === 'PUT') {
+      return { ok: true, json: async () => ({ doctorId: 'doctor-profile-1', payrollEmployeeCode: 'DT-000042' }) };
+    }
+    if (path === '/users/me') {
+      return { ok: true, json: async () => ({ username: 'admin-one', roles: ['HOSPITAL_ADMIN'] }) };
+    }
+    if (path === '/nursing/nurses') return { ok: true, json: async () => [] };
+    if (path === '/users') {
+      return { ok: true, json: async () => [{
+        id: 'account-1',
+        userId: 'shyam',
+        emailId: 'dt@example.test',
+        roles: ['DOCTOR'],
+        doctorId: null,
+        payrollEmployeeCode: null,
+        active: true,
+      }] };
+    }
+    return { ok: false, json: async () => ({ message: 'Unexpected request' }) };
+  });
+
+  render(<UserAccessPage />);
+  fireEvent.change(await screen.findByLabelText('Payroll doctor employee for shyam'), {
+    target: { value: 'DT-000042' },
+  });
+
+  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/users/shyam/doctor-profile', {
+    method: 'PUT',
+    body: JSON.stringify({ payrollEmployeeCode: 'DT-000042' }),
+  }));
+  expect(await screen.findByText('Payroll doctor employee linked to shyam.')).toBeInTheDocument();
+});
+
+test('shows Payroll Desk validation details when a doctor employee cannot be verified', async () => {
+  payrollApi.employees.mockResolvedValue([{
+    id: 11,
+    code: 'DT-000042',
+    name: 'Dr. Example',
+    role: 'Doctor',
+  }]);
   apiFetch.mockImplementation(async (path, options = {}) => {
     if (path === '/users/staff' && options.method === 'POST') {
       return {
         ok: false,
         status: 400,
         text: async () => JSON.stringify({
-          errors: [{ field: 'doctorProfile.doctorAvailabletime', defaultMessage: 'must not be empty' }],
+          message: 'The selected payroll employee ID was not found',
         }),
       };
     }
     if (path === '/users/me') {
       return { ok: true, text: async () => JSON.stringify({ username: 'admin-one', roles: ['HOSPITAL_ADMIN'] }) };
     }
-    if (path === '/doctors') return { ok: true, text: async () => '[]' };
     if (path === '/nursing/nurses') return { ok: true, text: async () => '[]' };
     if (path === '/users') return { ok: true, text: async () => '[]' };
     return { ok: false, status: 404, text: async () => '{}' };
@@ -198,12 +270,9 @@ test('shows backend doctor-profile validation details instead of a generic reque
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'doctor@example.test' } });
   fireEvent.change(screen.getByLabelText('Temporary password'), { target: { value: 'StrongDoctorPass2026' } });
   fireEvent.click(screen.getByRole('checkbox', { name: 'DOCTOR' }));
-  fireEvent.change(screen.getByLabelText('Doctor profile'), { target: { value: 'new' } });
-  fireEvent.change(screen.getByLabelText('Doctor full name'), { target: { value: 'Dr. Example' } });
-  fireEvent.change(screen.getByLabelText('Specialty'), { target: { value: 'Cardiology' } });
-  fireEvent.change(screen.getByLabelText('Available time slots'), { target: { value: '09:00' } });
+  fireEvent.change(await screen.findByLabelText('Payroll doctor employee'), { target: { value: 'DT-000042' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create staff account' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('must not be empty');
+  expect(await screen.findByRole('alert')).toHaveTextContent('The selected payroll employee ID was not found');
   expect(screen.queryByText('Request failed')).not.toBeInTheDocument();
 });

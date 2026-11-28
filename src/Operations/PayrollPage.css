@@ -338,6 +338,7 @@
 .hr-status-active,
 .hr-status-present,
 .hr-status-approved,
+.hr-status-included-in-payroll,
 .hr-status-processed,
 .hr-status-paid,
 .hr-status-calculated { background: #e8f5ef; color: #217b60; }
@@ -460,6 +461,14 @@
 .hr-overtime-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 0.7rem; margin-bottom: 1rem; border: 1px solid #e5ece9; border-radius: 7px; padding: 0.9rem; background: #f8fbfa; }
 .hr-overtime-decision { display: flex; min-width: 250px; align-items: center; gap: 0.45rem; }
 .hr-overtime-decision input { width: 105px; min-width: 0; border: 1px solid #dce6e2; border-radius: 5px; padding: 0.4rem; font: inherit; font-size: 0.7rem; }
+.hr-overtime-payroll-choice { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 180px; font-size: 0.7rem; }
+.hr-overtime-decision .hr-overtime-payroll-choice input { width: auto; }
+.hr-overtime-payment-note { margin: -0.5rem 0 0.8rem; color: #5d6b73; font-size: 0.78rem; }
+.hr-overtime-settings { margin: 0 0 1rem; border: 1px solid #e5ece9; border-radius: 7px; padding: 0.8rem; background: #f8fbfa; }
+.hr-overtime-setting-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 0.7rem; margin-bottom: 0.8rem; }
+.hr-overtime-setting-form select,
+.hr-overtime-setting-form input { box-sizing: border-box; width: 100%; }
+.hr-overtime-empty-settings { margin: 0; color: #65756f; font-size: 0.78rem; }
 .hr-loading { padding: 1.5rem; color: #73857e; font-size: 0.78rem; text-align: center; }
 
 .hr-modal-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: 1rem; background: rgb(24 43 38 / 44%); }
@@ -506,6 +515,33 @@
 .hr-payslip-net { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.85rem; border-radius: 7px; padding: 0.9rem; background: #edf7f2; color: #217b60; font-size: 0.82rem; font-weight: 750; }
 .hr-payslip-net strong { font-size: 1rem; }
 
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body * { visibility: hidden !important; }
+  .hr-payslip,
+  .hr-payslip * { visibility: visible !important; }
+  .hr-payslip {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    display: block !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    border: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  .hr-payslip .noprint { display: none !important; }
+  .hr-payslip .hr-payslip-columns { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .hr-payslip-identity,
+  .hr-payslip-columns,
+  .hr-payslip-net { break-inside: avoid; }
+  .hr-payslip,
+  .hr-payslip * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+
 @media (max-width: 900px) {
   .hr-layout { grid-template-columns: 185px minmax(0, 1fr); }
   .hr-main { padding: 1.2rem; }
@@ -545,6 +581,7 @@
   .hr-form-grid { grid-template-columns: 1fr; }
   .hr-payslip-columns { grid-template-columns: 1fr; }
   .hr-overtime-form { grid-template-columns: 1fr; }
+  .hr-overtime-setting-form { grid-template-columns: 1fr; }
   .hr-overtime-decision { min-width: 220px; flex-wrap: wrap; }
   .hr-structure-line { grid-template-columns: 1fr; }
   .hr-field.span-2 { grid-column: auto; }

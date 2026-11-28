@@ -35,6 +35,7 @@ const ADMIN_ROLES = ['SUPER_ADMIN', 'HOSPITAL_ADMIN', 'CLINIC_ADMIN'];
 const HR_ROLES = [...ADMIN_ROLES, 'HR'];
 const PAYROLL_ROLES = [...HR_ROLES, 'FINANCE'];
 const PAYROLL_APPROVAL_ROLES = [...PAYROLL_ROLES, 'CRM_EXECUTIVE'];
+const OVERTIME_REVIEW_ROLES = [...PAYROLL_APPROVAL_ROLES];
 const STAFF_ROLES = [...PAYROLL_ROLES, 'DOCTOR', 'NURSE', 'HEAD_NURSE', 'RECEPTIONIST', 'CRM_EXECUTIVE',
   'BILLING_EXECUTIVE', 'PHARMACIST', 'LAB_TECHNICIAN'];
 const LEAVE_ROLES = [...HR_ROLES, 'DOCTOR', 'NURSE', 'HEAD_NURSE', 'RECEPTIONIST', 'CRM_EXECUTIVE',
@@ -195,7 +196,7 @@ export default function PayrollPage({
     (!payrollOnly || ['payroll', 'payslips'].includes(item.id))
     && (!employeesOnly || item.id === 'employees')
     && (!salaryOnly || item.id === 'salary')
-    && (!approvalOnlyAccount || item.id === 'payroll')
+    && (!approvalOnlyAccount || ['payroll', 'overtime-allowances'].includes(item.id))
     && !(item.id === 'payslips' && canAccessAdminDashboard && !payrollOnly)
     && !(item.id === 'overtime-allowances' && canAccessAdminDashboard)
     && item.roles.some((role) => roles.includes(role))
@@ -203,6 +204,7 @@ export default function PayrollPage({
   const canManageHr = roles.some((role) => HR_ROLES.includes(role));
   const canManagePayroll = roles.some((role) => PAYROLL_ROLES.includes(role));
   const canApprovePayroll = roles.some((role) => PAYROLL_APPROVAL_ROLES.includes(role));
+  const canApproveOvertime = roles.some((role) => OVERTIME_REVIEW_ROLES.includes(role));
   const isAdminUser = roles.some((role) => ADMIN_ROLES.includes(role));
   const embeddedOnly = hideHeader && (payrollOnly || employeesOnly || salaryOnly);
   const activeNav = visibleItems.some((item) => item.id === section) ? section : visibleItems[0]?.id || 'payslips';
@@ -225,7 +227,7 @@ export default function PayrollPage({
           .filter((item) => (!payrollOnly || ['payroll', 'payslips'].includes(item.id))
             && (!employeesOnly || item.id === 'employees')
             && (!salaryOnly || item.id === 'salary')
-            && (!approvalOnlyAccount || item.id === 'payroll')
+            && (!approvalOnlyAccount || ['payroll', 'overtime-allowances'].includes(item.id))
             && !(item.id === 'payslips' && canAccessAdminDashboard && !payrollOnly)
             && !(item.id === 'overtime-allowances' && canAccessAdminDashboard)
             && item.roles.some((role) => assignedRoles.includes(role)))
@@ -711,7 +713,7 @@ export default function PayrollPage({
           {!loading && activeNav === 'payroll' && (
             <>
               {payrollView === 'overtime'
-                ? <OvertimeAllowances month={month} canApprove={canManageHr} />
+                ? <OvertimeAllowances canApprove={canApproveOvertime} canConfigure={canManageHr} />
                 : data.preview ? <PayrollPreview payroll={data.preview}
                 canManagePayroll={canManagePayroll}
                 canApprovePayroll={canApprovePayroll && (isAdminUser || !isPayrollMaker(data.preview, account))}
@@ -753,7 +755,7 @@ export default function PayrollPage({
             </>
           )}
           {!loading && activeNav === 'overtime-allowances' && (
-            <OvertimeAllowances month={month} canApprove={canManageHr} />
+            <OvertimeAllowances canApprove={canApproveOvertime} canConfigure={canManageHr} />
           )}
           {!loading && activeNav === 'reports' && <Reports data={data.reports || {}} month={month} onExport={async () => {
             try {

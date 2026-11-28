@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Save, ShieldCheck, UserPlus, UserRound, UsersRound } from 'lucide-react';
 import { apiFetch } from '../API/api';
+import { api as payrollApi } from '../payrollDesk/payrollApi';
 import { normalizeRoles, ROLES } from './roles';
 import '../Operations/Operations.css';
 import './UserAccessPage.css';
@@ -47,7 +48,8 @@ async function readResponse(response) {
 
 export default function UserAccessPage() {
   const [users, setUsers] = useState([]);
-  const [doctors, setDoctors] = useState([]);
+  const [payrollEmployees, setPayrollEmployees] = useState([]);
+  const [payrollEmployeesError, setPayrollEmployeesError] = useState('');
   const [nurses, setNurses] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [draftRoles, setDraftRoles] = useState({});
@@ -60,7 +62,7 @@ export default function UserAccessPage() {
     emailId: '',
     mobileNo: '',
     password: '',
-    doctorId: '',
+    payrollEmployeeCode: '',
     roles: [ROLES.CRM_EXECUTIVE],
   });
   const [newPatient, setNewPatient] = useState({
@@ -68,15 +70,6 @@ export default function UserAccessPage() {
     patientAge: '',
     gender: '',
     patientAddress: '',
-  });
-  const [doctorProfileMode, setDoctorProfileMode] = useState('existing');
-  const [newDoctorProfile, setNewDoctorProfile] = useState({
-    doctorName: '',
-    doctorSpecialistName: '',
-    doctorMobileNo: '',
-    doctorDestination: '',
-    doctorAvailabletime: '',
-    doctorfee: '0',
   });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -90,18 +83,29 @@ export default function UserAccessPage() {
     setLoading(true);
     setError('');
     try {
-      const [usersResult, meResult, doctorsResult, nursesResult] = await Promise.all([
+      const [usersResult, meResult, nursesResult, payrollEmployeesResult] = await Promise.all([
         apiFetch('/users').then(readResponse),
         apiFetch('/users/me').then(readResponse),
-        apiFetch('/doctors').then(readResponse),
         apiFetch('/nursing/nurses').then(readResponse),
+        payrollApi.employees()
+          .then((employees) => ({ employees }))
+          .catch((employeeError) => ({ error: employeeError })),
       ]);
-      if (!Array.isArray(usersResult) || !Array.isArray(doctorsResult) || !Array.isArray(nursesResult)) {
-        throw new Error('Account or doctor list response is invalid');
+      if (!Array.isArray(usersResult) || !Array.isArray(nursesResult)) {
+        throw new Error('Account or nurse list response is invalid');
       }
       setUsers(usersResult);
-      setDoctors(doctorsResult);
       setNurses(nursesResult);
+      if (payrollEmployeesResult.error) {
+        setPayrollEmployees([]);
+        setPayrollEmployeesError(payrollEmployeesResult.error.message || 'Could not load Payroll Desk employees');
+      } else if (Array.isArray(payrollEmployeesResult.employees)) {
+        setPayrollEmployees(payrollEmployeesResult.employees);
+        setPayrollEmployeesError('');
+      } else {
+        setPayrollEmployees([]);
+        setPayrollEmployeesError('Payroll Desk returned an invalid employee list');
+      }
       setCurrentUser(meResult);
       setDraftRoles(Object.fromEntries(
         usersResult.map((user) => [user.userId, normalizeRoles(user.roles)]),
@@ -156,7 +160,7 @@ export default function UserAccessPage() {
           }),
         }));
         setSuccess(`Patient account ${account.userId} created. Share its initial password using your approved secure channel.`);
-        setNewStaff({ userId: '', emailId: '', mobileNo: '', password: '', doctorId: '', roles: [ROLES.CRM_EXECUTIVE] });
+        setNewStaff({ userId: '', emailId: '', mobileNo: '', password: '', payrollEmployeeCode: '', roles: [ROLES.CRM_EXECUTIVE] });
         setNewPatient({ patientName: '', patientAge: '', gender: '', patientAddress: '' });
         await refresh();
         return;
@@ -169,22 +173,10 @@ export default function UserAccessPage() {
         roles: newStaff.roles,
       };
       if (newStaff.roles.includes(ROLES.DOCTOR)) {
-        if (doctorProfileMode === 'new') {
-          const doctorAvailabletime = newDoctorProfile.doctorAvailabletime
-            .split(',')
-            .map((slot) => slot.trim())
-            .filter(Boolean);
-          if (!doctorAvailabletime.length) {
-            throw new Error('Enter at least one available time slot for the doctor.');
-          }
-          staffRequest.doctorProfile = {
-            ...newDoctorProfile,
-            doctorAvailabletime,
-            doctorfee: Number(newDoctorProfile.doctorfee),
-          };
-        } else {
-          staffRequest.doctorId = newStaff.doctorId;
+        if (!newStaff.payrollEmployeeCode) {
+          throw new Error('Select a doctor employee from Payroll Desk.');
         }
+        staffRequest.payrollEmployeeCode = newStaff.payrollEmployeeCode;
       }
       const account = await readResponse(await apiFetch('/users/staff', {
         method: 'POST',
@@ -196,17 +188,8 @@ export default function UserAccessPage() {
         emailId: '',
         mobileNo: '',
         password: '',
-        doctorId: '',
+        payrollEmployeeCode: '',
         roles: [ROLES.CRM_EXECUTIVE],
-      });
-      setDoctorProfileMode('existing');
-      setNewDoctorProfile({
-        doctorName: '',
-        doctorSpecialistName: '',
-        doctorMobileNo: '',
-        doctorDestination: '',
-        doctorAvailabletime: '',
-        doctorfee: '0',
       });
       await refresh();
     } catch (requestError) {
@@ -242,20 +225,24 @@ export default function UserAccessPage() {
     }
   };
 
-  const assignDoctorProfile = async (user, doctorId) => {
+  const assignPayrollDoctorEmployee = async (user, payrollEmployeeCode) => {
     setError('');
     setSuccess('');
     try {
       const updated = await readResponse(await apiFetch(
         `/users/${encodeURIComponent(user.userId)}/doctor-profile`,
-        { method: 'PUT', body: JSON.stringify({ doctorId }) },
+        { method: 'PUT', body: JSON.stringify({ payrollEmployeeCode }) },
       ));
       setUsers((current) => current.map((entry) => entry.userId === user.userId
-        ? { ...entry, doctorId: updated.doctorId || null }
+        ? {
+          ...entry,
+          doctorId: updated.doctorId || null,
+          payrollEmployeeCode: updated.payrollEmployeeCode || null,
+        }
         : entry));
-      setSuccess(`Doctor profile linked to ${user.userId}.`);
+      setSuccess(`Payroll doctor employee linked to ${user.userId}.`);
     } catch (requestError) {
-      setError(requestError.message || 'Could not link doctor profile');
+      setError(requestError.message || 'Could not link Payroll Desk employee');
       await refresh();
     }
   };
@@ -274,6 +261,8 @@ export default function UserAccessPage() {
     return roles.length === 0 || roles.includes(ROLES.PATIENT);
   }).length;
   const staffCount = users.length - patientCount;
+  const payrollDoctorEmployees = payrollEmployees.filter((employee) =>
+    ['doctor', 'md / consultant'].includes(String(employee.role || '').trim().toLowerCase()));
 
   return (
     <section className="workflow-page user-access-page" aria-labelledby="user-access-title" aria-busy={loading}>
@@ -330,30 +319,17 @@ export default function UserAccessPage() {
               onChange={(event) => setNewPatient({ ...newPatient, patientAddress: event.target.value })} /></label>
           </>}
           {accountType === 'staff' && newStaff.roles.includes(ROLES.DOCTOR) && <>
-            <label>Doctor profile<select value={doctorProfileMode} disabled={creatingUser}
-              onChange={(event) => setDoctorProfileMode(event.target.value)}>
-              <option value="existing">Link existing doctor</option>
-              <option value="new">Create doctor profile</option>
-            </select></label>
-            {doctorProfileMode === 'existing' ? <label>Existing profile<select required value={newStaff.doctorId}
-              onChange={(event) => setNewStaff({ ...newStaff, doctorId: event.target.value })}>
-              <option value="">Select doctor profile</option>
-              {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.doctorName} · {doctor.doctorSpecialistName}</option>)}
-            </select></label> : <>
-              <label>Doctor full name<input required value={newDoctorProfile.doctorName}
-                onChange={(event) => setNewDoctorProfile({ ...newDoctorProfile, doctorName: event.target.value })} /></label>
-              <label>Specialty<input required value={newDoctorProfile.doctorSpecialistName}
-                onChange={(event) => setNewDoctorProfile({ ...newDoctorProfile, doctorSpecialistName: event.target.value })} /></label>
-              <label>Doctor phone<input type="tel" value={newDoctorProfile.doctorMobileNo}
-                onChange={(event) => setNewDoctorProfile({ ...newDoctorProfile, doctorMobileNo: event.target.value })} /></label>
-              <label>Department / ward<input value={newDoctorProfile.doctorDestination}
-                onChange={(event) => setNewDoctorProfile({ ...newDoctorProfile, doctorDestination: event.target.value })} /></label>
-              <label>Consultation fee<input type="number" min="0" value={newDoctorProfile.doctorfee}
-                onChange={(event) => setNewDoctorProfile({ ...newDoctorProfile, doctorfee: event.target.value })} /></label>
-              <label>Available time slots<input required placeholder="09:00, 09:30, 10:00"
-                value={newDoctorProfile.doctorAvailabletime}
-                onChange={(event) => setNewDoctorProfile({ ...newDoctorProfile, doctorAvailabletime: event.target.value })} /></label>
-            </>}
+            <label>Payroll doctor employee<select required
+              value={newStaff.payrollEmployeeCode}
+              onChange={(event) => setNewStaff({ ...newStaff, payrollEmployeeCode: event.target.value })}>
+              <option value="">Select payroll doctor</option>
+              {payrollDoctorEmployees.map((employee) => <option key={employee.id} value={employee.code}>
+                {employee.code} · {employee.name}{employee.department ? ` · ${employee.department}` : ''}
+              </option>)}
+            </select>
+            {payrollEmployeesError && <small className="user-access-data-error" role="alert">{payrollEmployeesError}</small>}
+            {!payrollEmployeesError && !payrollDoctorEmployees.length && <small>No doctor employees found in Payroll Desk.</small>}
+            </label>
           </>}
           {accountType === 'staff' && <div className="workflow-form-wide user-access-role-field">
             <p className="workflow-field-label">Staff roles <span>Select all that apply</span></p>
@@ -382,15 +358,16 @@ export default function UserAccessPage() {
         {loading ? <div className="workflow-empty">Loading accounts…</div>
           : users.length === 0 ? <div className="workflow-empty">No accounts found.</div>
             : <div className="workflow-table-wrap user-access-table-wrap"><table className="workflow-table user-access-table">
-              <thead><tr><th>Account</th><th>Staff ID</th><th>Current roles</th><th>Assign roles</th><th>Doctor profile</th><th>Access</th><th>Action</th></tr></thead>
+              <thead><tr><th>Account</th><th>Staff ID</th><th>Current roles</th><th>Assign roles</th><th>Payroll doctor employee</th><th>Access</th><th>Action</th></tr></thead>
               <tbody>{users.map((user) => {
                 const editable = mayEdit(user);
                 const selected = draftRoles[user.userId] || [];
                 const currentRoles = normalizeRoles(user.roles);
+                const hasStaffRole = currentRoles.some((role) => role !== ROLES.PATIENT);
                 return <tr key={user.id || user.userId}>
                   <td className="user-access-account-cell"><strong>{user.userId}</strong><small>{user.emailId || 'No email provided'}</small></td>
                   <td className="user-access-id-cell">{currentRoles.includes(ROLES.DOCTOR)
-                    ? doctors.find((doctor) => doctor.id === user.doctorId)?.employeeId || '—'
+                    ? user.payrollEmployeeCode || '—'
                     : currentRoles.some((role) => [ROLES.NURSE, ROLES.HEAD_NURSE].includes(role))
                       ? nurses.find((nurse) => nurse.id === user.id)?.profile?.employeeId || '—'
                       : user.employeeCode || '—'}</td>
@@ -404,11 +381,14 @@ export default function UserAccessPage() {
                       {role.replaceAll('_', ' ')}
                     </label>
                   ))}</div></td>
-                  <td>{currentRoles.includes(ROLES.DOCTOR)
-                    ? <select aria-label={`Doctor profile for ${user.userId}`} value={user.doctorId || ''}
-                      disabled={!editable} onChange={(event) => assignDoctorProfile(user, event.target.value)} required>
-                      <option value="">Select profile</option>
-                      {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.doctorName}</option>)}
+                  <td>{hasStaffRole
+                    ? <select aria-label={`Payroll doctor employee for ${user.userId}`}
+                      value={user.payrollEmployeeCode || ''} disabled={!editable}
+                      onChange={(event) => assignPayrollDoctorEmployee(user, event.target.value)}>
+                      <option value="">Select payroll doctor</option>
+                      {payrollDoctorEmployees.map((employee) => <option key={employee.id} value={employee.code}>
+                        {employee.code} · {employee.name}{employee.department ? ` · ${employee.department}` : ''}
+                      </option>)}
                     </select>
                     : '—'}</td>
                   <td><span className={`user-access-status ${user.active === false ? 'inactive' : 'active'}`}>{user.active === false ? 'Inactive' : 'Active'}</span></td>

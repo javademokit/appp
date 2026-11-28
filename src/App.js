@@ -42,10 +42,11 @@ const PageWithLayout = ({ children }) => (
 
 const PayrollPortalRoute = () => {
   const location = useLocation();
-  if (new URLSearchParams(location.search).get("section") === "payslips") {
+  const section = new URLSearchParams(location.search).get("section");
+  if (section === "payslips") {
     return <Navigate to="/AdminDashboard" replace />;
   }
-  return <PayrollDesk initialTab="run" />;
+  return <PayrollDesk initialTab={section === "overtime-allowances" ? "overtime" : "run"} />;
 };
 
 function App() {

@@ -87,10 +87,10 @@ const HospitalDashboard = () => {
     "PHARMACIST", "LAB_TECHNICIAN",
   ].includes(role));
   const overtimeAccess = roles.some((role) => [
-    "SUPER_ADMIN", "HOSPITAL_ADMIN", "CLINIC_ADMIN", "HR", "CRM_EXECUTIVE", "NURSE", "HEAD_NURSE",
+    "SUPER_ADMIN", "HOSPITAL_ADMIN", "CLINIC_ADMIN", "HR", "CRM_EXECUTIVE", "FINANCE", "NURSE", "HEAD_NURSE",
   ].includes(role));
   const overtimeApprovalAccess = roles.some((role) => [
-    "SUPER_ADMIN", "HOSPITAL_ADMIN", "CLINIC_ADMIN", "HR", "CRM_EXECUTIVE",
+    "SUPER_ADMIN", "HOSPITAL_ADMIN", "CLINIC_ADMIN", "HR", "CRM_EXECUTIVE", "FINANCE",
   ].includes(role));
   const appointmentAccess = roles.some((role) => [
     "SUPER_ADMIN", "HOSPITAL_ADMIN", "CLINIC_ADMIN", "RECEPTIONIST", "CRM_EXECUTIVE",

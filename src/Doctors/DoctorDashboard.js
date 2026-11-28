@@ -3,9 +3,10 @@ import { Activity, CalendarDays, ClipboardList, Clock3, FileText, LogOut, Refres
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../API/api';
 import BrandLogo from '../components/BrandLogo';
+import { api as payrollApi } from '../payrollDesk/payrollApi';
+import DoctorAttendanceLeave from './DoctorAttendanceLeave';
+import DoctorOvertime from './DoctorOvertime';
 import './DoctorDashboard.css';
-
-const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 const emptyConsultation = {
   symptoms: '',
@@ -43,6 +44,46 @@ function escapePrintValue(value) {
   })[character]);
 }
 
+function PayslipDownloadPanel({
+  month,
+  year,
+  onMonthChange,
+  onYearChange,
+  onSubmit,
+  loading,
+  error,
+  success,
+}) {
+  return (
+    <section className="doctor-panel doctor-payslip-panel" id="doctor-payslips">
+      <div className="doctor-panel-heading">
+        <div><h2>Download payslip</h2><p>Select a processed payroll month to download your payslip.</p></div>
+      </div>
+      <form className="doctor-payslip-form" onSubmit={onSubmit}>
+        <label>Month
+          <select aria-label="Payslip month" required value={month} onChange={onMonthChange}>
+            {Array.from({ length: 12 }, (_, index) => {
+              const value = String(index + 1).padStart(2, '0');
+              return <option key={value} value={value}>
+                {new Date(2000, index, 1).toLocaleDateString('en-US', { month: 'long' })}
+              </option>;
+            })}
+          </select>
+        </label>
+        <label>Year
+          <input aria-label="Payslip year" type="number" min="2000" max={new Date().getFullYear()}
+            step="1" required value={year} onChange={onYearChange} />
+        </label>
+        <button className="doctor-submit" type="submit" disabled={loading}>
+          {loading ? 'Loading payslip…' : 'Download payslip'}
+        </button>
+      </form>
+      {error && <p className="doctor-alert error doctor-payslip-error" role="alert">{error}</p>}
+      {success && <p className="doctor-alert success doctor-payslip-error" role="status">{success}</p>}
+    </section>
+  );
+}
+
 export default function DoctorDashboard() {
   const [dashboard, setDashboard] = useState(null);
   const [shifts, setShifts] = useState([]);
@@ -54,38 +95,85 @@ export default function DoctorDashboard() {
   const [medicationDepartment, setMedicationDepartment] = useState('All departments');
   const [medicationOrders, setMedicationOrders] = useState([]);
   const [printablePrescription, setPrintablePrescription] = useState(null);
+  const [payslipMonth, setPayslipMonth] = useState(String(new Date().getMonth() + 1).padStart(2, '0'));
+  const [payslipYear, setPayslipYear] = useState(String(new Date().getFullYear()));
+  const [payslipLoading, setPayslipLoading] = useState(false);
+  const [payslipError, setPayslipError] = useState('');
+  const [payslipSuccess, setPayslipSuccess] = useState('');
+  const [showPayslipOnly, setShowPayslipOnly] = useState(
+    () => window.location.hash === '#doctor-payslips',
+  );
+  const [showAttendanceOnly, setShowAttendanceOnly] = useState(
+    () => window.location.hash === '#doctor-attendance',
+  );
+  const [showOvertimeOnly, setShowOvertimeOnly] = useState(
+    () => window.location.hash === '#doctor-overtime',
+  );
   const [loading, setLoading] = useState(true);
+  const [shiftsLoading, setShiftsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [attendanceBusy, setAttendanceBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const navigate = useNavigate();
 
+  useEffect(() => {
+    const updateWorkspaceView = () => {
+      setShowPayslipOnly(window.location.hash === '#doctor-payslips');
+      setShowAttendanceOnly(window.location.hash === '#doctor-attendance');
+      setShowOvertimeOnly(window.location.hash === '#doctor-overtime');
+    };
+    window.addEventListener('hashchange', updateWorkspaceView);
+    return () => window.removeEventListener('hashchange', updateWorkspaceView);
+  }, []);
+
   const refresh = useCallback(async () => {
     setLoading(true);
+    setShiftsLoading(true);
     setError('');
     try {
-      const [dashboardResponse, medicationResponse, shiftsResponse] = await Promise.all([
-        apiFetch('/doctor-portal/dashboard'),
-        apiFetch('/doctor-portal/medications'),
-        apiFetch('/staff/shifts/mine'),
-      ]);
-      const [result, medications, ownShifts] = await Promise.all([
-        readResponse(dashboardResponse, 'Could not load today’s doctor dashboard'),
-        readResponse(medicationResponse, 'Could not load the pharmacy medicine catalog'),
-        readResponse(shiftsResponse, 'Could not load your attendance schedule'),
-      ]);
+      const result = await readResponse(
+        await apiFetch('/doctor-portal/dashboard'),
+        'Could not load today’s doctor dashboard',
+      );
       if (!Array.isArray(result.appointments)) throw new Error('Doctor dashboard returned an invalid appointment list');
-      if (!Array.isArray(medications)) throw new Error('The pharmacy medicine catalog returned an invalid list');
-      if (!Array.isArray(ownShifts)) throw new Error('Doctor attendance returned an invalid shift list');
       setDashboard(result);
-      setMedicationCatalog(medications);
-      setShifts(ownShifts);
     } catch (requestError) {
       setError(requestError.message || 'Could not load doctor dashboard');
-    } finally {
       setLoading(false);
+      setShiftsLoading(false);
+      return;
     }
+    setLoading(false);
+
+    const [medicationsResult, shiftsResult] = await Promise.allSettled([
+      (async () => {
+        const medications = await readResponse(
+          await apiFetch('/doctor-portal/medications'),
+          'Could not load the pharmacy medicine catalog',
+        );
+        if (!Array.isArray(medications)) throw new Error('The pharmacy medicine catalog returned an invalid list');
+        return medications;
+      })(),
+      payrollApi.myShiftAttendance().then((ownShifts) => {
+        if (!Array.isArray(ownShifts)) throw new Error('Doctor attendance returned an invalid shift list');
+        return ownShifts;
+      }),
+    ]);
+
+    const optionalErrors = [];
+    if (medicationsResult.status === 'fulfilled') {
+      setMedicationCatalog(medicationsResult.value);
+    } else {
+      optionalErrors.push(medicationsResult.reason?.message || 'Could not load the pharmacy medicine catalog');
+    }
+    if (shiftsResult.status === 'fulfilled') {
+      setShifts(shiftsResult.value);
+    } else {
+      optionalErrors.push(shiftsResult.reason?.message || 'Could not load doctor attendance');
+    }
+    setShiftsLoading(false);
+    if (optionalErrors.length) setError(optionalErrors.join(' '));
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -197,10 +285,7 @@ export default function DoctorDashboard() {
     setError('');
     setSuccess('');
     try {
-      const result = await readResponse(await apiFetch(
-        `/staff/shifts/mine/${encodeURIComponent(shift.id)}/${action}`,
-        { method: 'POST' },
-      ), `Could not record shift ${action === 'check-in' ? 'check-in' : 'check-out'}`);
+      const result = await payrollApi.updateShiftAttendance(shift.id, action);
       setShifts((current) => current.map((item) => item.id === result.id ? result : item));
       setSuccess(action === 'check-in' ? 'Shift check-in recorded.' : 'Shift check-out recorded.');
     } catch (requestError) {
@@ -282,6 +367,44 @@ export default function DoctorDashboard() {
     printWindow.setTimeout(() => printWindow.print(), 250);
   };
 
+  const loadPayslip = async (event) => {
+    event.preventDefault();
+    const month = `${payslipYear}-${payslipMonth}`;
+    setPayslipError('');
+    setPayslipSuccess('');
+    setPayslipLoading(true);
+    try {
+      const { blob, fileName } = await payrollApi.downloadMyPayslip(month);
+      const objectUrl = window.URL.createObjectURL(blob);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = objectUrl;
+      downloadLink.download = fileName || `payslip-${month}.pdf`;
+      downloadLink.style.display = 'none';
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+      const monthLabel = new Date(Number(payslipYear), Number(payslipMonth) - 1, 1)
+        .toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      setPayslipSuccess(`Payslip for ${monthLabel} downloaded.`);
+    } catch (requestError) {
+      setPayslipError(requestError.message || 'Could not load your payslip.');
+    } finally {
+      setPayslipLoading(false);
+    }
+  };
+
+  const payslipPanel = <PayslipDownloadPanel
+    month={payslipMonth}
+    year={payslipYear}
+    onMonthChange={(event) => setPayslipMonth(event.target.value)}
+    onYearChange={(event) => setPayslipYear(event.target.value)}
+    onSubmit={loadPayslip}
+    loading={payslipLoading}
+    error={payslipError}
+    success={payslipSuccess}
+  />;
+
   return (
     <main className="doctor-workspace">
       <header className="doctor-topbar">
@@ -296,17 +419,54 @@ export default function DoctorDashboard() {
 
       <div className="doctor-layout">
         <aside className="doctor-sidebar" aria-label="Doctor navigation">
-          <a href="#doctor-dashboard" className="active"><Activity size={17} /> Dashboard</a>
+          <a href="#doctor-dashboard" className={!showPayslipOnly && !showAttendanceOnly && !showOvertimeOnly ? 'active' : ''}><Activity size={17} /> Dashboard</a>
           <a href="#today-appointments"><CalendarDays size={17} /> Appointments</a>
           <a href="#patient-360"><UserRound size={17} /> Patients</a>
           <a href="#consultation"><ClipboardList size={17} /> Consultation</a>
           <a href="#consultation"><Stethoscope size={17} /> Clinical notes</a>
-          <a href="#doctor-attendance"><CalendarDays size={17} /> Attendance</a>
-          <a href="/PayrollPortal"><FileText size={17} /> My payslips</a>
-          <a href="/PayrollPortal?section=overtime-allowances"><Clock3 size={17} /> Apply overtime</a>
+          <a href="#doctor-attendance" className={showAttendanceOnly ? 'active' : ''}
+            onClick={() => setShowAttendanceOnly(true)}><CalendarDays size={17} /> Attendance & leave</a>
+          <a href="#doctor-payslips" className={showPayslipOnly ? 'active' : ''}
+            onClick={() => setShowPayslipOnly(true)}><FileText size={17} /> Download payslip</a>
+          <a href="#doctor-overtime" className={showOvertimeOnly ? 'active' : ''}
+            onClick={() => setShowOvertimeOnly(true)}><Clock3 size={17} /> Apply overtime</a>
         </aside>
 
-        <section className="doctor-main" id="doctor-dashboard">
+        {showPayslipOnly ? <section className="doctor-main doctor-payslip-main">
+          <div className="doctor-page-heading">
+            <div>
+              <p className="doctor-eyebrow">Doctor workspace</p>
+              <h1>Download payslip</h1>
+              <p>Select a processed payroll month to download your payslip PDF.</p>
+            </div>
+            <a className="doctor-refresh" href="#doctor-dashboard"
+              onClick={() => setShowPayslipOnly(false)}>Back to dashboard</a>
+          </div>
+          {payslipPanel}
+        </section> : showAttendanceOnly ? <section className="doctor-main doctor-attendance-main" id="doctor-attendance">
+          <div className="doctor-page-heading">
+            <div>
+              <p className="doctor-eyebrow">Doctor workspace</p>
+              <h1>Attendance & leave</h1>
+              <p>Record your scheduled shift hours and submit leave for Payroll Desk approval.</p>
+            </div>
+            <a className="doctor-refresh" href="#doctor-dashboard"
+              onClick={() => setShowAttendanceOnly(false)}>Back to dashboard</a>
+          </div>
+          <DoctorAttendanceLeave shifts={shifts} shiftsLoading={shiftsLoading} attendanceBusy={attendanceBusy}
+            onRecordShiftAttendance={recordShiftAttendance} attendanceError={error} attendanceSuccess={success} />
+        </section> : showOvertimeOnly ? <section className="doctor-main doctor-overtime-main" id="doctor-overtime">
+          <div className="doctor-page-heading">
+            <div>
+              <p className="doctor-eyebrow">Doctor workspace</p>
+              <h1>Overtime requests</h1>
+              <p>Submit overtime worked and track Payroll's approval and payment decision.</p>
+            </div>
+            <a className="doctor-refresh" href="#doctor-dashboard"
+              onClick={() => setShowOvertimeOnly(false)}>Back to dashboard</a>
+          </div>
+          <DoctorOvertime />
+        </section> : <section className="doctor-main" id="doctor-dashboard">
           <div className="doctor-page-heading">
             <div>
               <p className="doctor-eyebrow">Doctor workspace</p>
@@ -330,31 +490,6 @@ export default function DoctorDashboard() {
             <article><span>Waiting / upcoming</span><strong>{loading ? '—' : dashboard?.waitingCount ?? 0}</strong><small>Pending or confirmed</small></article>
             <article><span>Follow-ups</span><strong>{loading ? '—' : dashboard?.followUpCount ?? 0}</strong><small>Marked in visit reason</small></article>
           </div>
-
-          <section className="doctor-panel" id="doctor-attendance">
-            <div className="doctor-panel-heading"><div><h2>My attendance</h2><p>Your assigned doctor shifts and today’s check-in status.</p></div></div>
-            {!shifts.length ? <p className="doctor-empty">No shifts are assigned to your doctor profile.</p>
-              : <div className="doctor-table-scroll"><table className="doctor-table">
-                <thead><tr><th>Date</th><th>Department</th><th>Shift</th><th>Status / times</th><th>Attendance</th></tr></thead>
-                <tbody>{shifts.map((shift) => {
-                  const isToday = shift.shiftDate === localDate(new Date());
-                  return <tr key={shift.id}>
-                    <td>{shift.shiftDate}</td><td>{shift.department}</td><td>{shift.startTime}–{shift.endTime}</td>
-                    <td>{shift.status.replaceAll('_', ' ')}
-                      {shift.checkInAt && <small>In: {new Date(shift.checkInAt).toLocaleTimeString()}</small>}
-                      {shift.checkOutAt && <small>Out: {new Date(shift.checkOutAt).toLocaleTimeString()}</small>}
-                    </td>
-                    <td>
-                      {isToday && shift.status === 'SCHEDULED' && <button type="button" className="doctor-open-button"
-                        disabled={attendanceBusy} onClick={() => recordShiftAttendance(shift, 'check-in')}>Check in</button>}
-                      {isToday && shift.status === 'ON_DUTY' && <button type="button" className="doctor-open-button"
-                        disabled={attendanceBusy} onClick={() => recordShiftAttendance(shift, 'check-out')}>Check out</button>}
-                      {(!isToday || !['SCHEDULED', 'ON_DUTY'].includes(shift.status)) && '—'}
-                    </td>
-                  </tr>;
-                })}</tbody>
-              </table></div>}
-          </section>
 
           {doctor && <section className="doctor-panel doctor-profile-summary" aria-label="Your doctor profile">
             <div><span>Doctor ID</span><strong>{doctor.employeeId || doctor.id || 'Not assigned'}</strong></div>
@@ -383,7 +518,7 @@ export default function DoctorDashboard() {
                     </tr>
                   ))}</tbody>
                 </table></div>}
-          </section>
+          </section>}
 
           <section className="doctor-panel" id="patient-360">
             <div className="doctor-panel-heading doctor-patient-list-heading">
@@ -520,7 +655,7 @@ export default function DoctorDashboard() {
             </table>
             <p className="print-prescription-footer">Please follow the prescribed directions and contact your doctor if you have questions.</p>
           </section>}
-        </section>
+        </section>}
       </div>
     </main>
   );

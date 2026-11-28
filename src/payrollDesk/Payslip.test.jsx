@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import Payslip from "./Payslip";
 
 const row = {
@@ -50,4 +50,14 @@ test("shows no generated date when the backend has not processed the payroll", (
 
   expect(screen.getByText("Date:")).toBeInTheDocument();
   expect(screen.getByText("Not generated")).toBeInTheDocument();
+});
+
+test("opens the browser print dialog from the payslip", () => {
+  const print = jest.spyOn(window, "print").mockImplementation(() => {});
+  render(<Payslip row={row} monthLabel="November 2026" runAt={null} onClose={() => {}} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
+
+  expect(print).toHaveBeenCalledTimes(1);
+  print.mockRestore();
 });

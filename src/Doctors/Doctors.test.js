@@ -11,7 +11,7 @@ jest.mock('../payrollDesk/payrollApi', () => ({
 beforeEach(() => payrollApi.employees.mockResolvedValue([]));
 afterEach(() => jest.clearAllMocks());
 
-test('shows the HR-created doctor profile and schedule in the doctor roster', async () => {
+test('shows a clinical doctor profile and schedule in the doctor roster', async () => {
   apiFetch.mockResolvedValue({
     ok: true,
     json: async () => [{
@@ -32,52 +32,6 @@ test('shows the HR-created doctor profile and schedule in the doctor roster', as
   expect(screen.getAllByText('Cardiology')).toHaveLength(3);
   expect(screen.getAllByText('09:00')).toHaveLength(2);
   expect(screen.getAllByText('09:30')).toHaveLength(2);
-});
-
-test('updates the selected HR doctor employee schedule without creating a duplicate doctor', async () => {
-  const employee = {
-    id: 'employee-1',
-    employeeCode: 'DT-1234ABCD',
-    doctorName: 'Mira Patel',
-    doctorSpecialistName: 'Cardiology',
-    doctorMobileNo: '5551234567',
-    doctorDestination: 'Cardiology',
-    doctorfee: 650,
-  };
-  const savedDoctor = {
-    id: 'doctor-profile-1',
-    employeeId: employee.employeeCode,
-    doctorName: employee.doctorName,
-    doctorSpecialistName: employee.doctorSpecialistName,
-    doctorAvailabletime: ['10:00'],
-    doctorfee: 650,
-  };
-  apiFetch.mockImplementation((path, options) => {
-    if (path === '/doctors') return Promise.resolve({ ok: true, json: async () => [] });
-    if (path === '/doctors/employees') return Promise.resolve({ ok: true, json: async () => [employee] });
-    if (path === '/doctors/employees/employee-1/schedule') {
-      return Promise.resolve({ ok: true, json: async () => savedDoctor });
-    }
-    return Promise.reject(new Error(`Unexpected request: ${path}`));
-  });
-
-  render(<Doctors />);
-  expect(await screen.findByText('No doctors match this search.')).toBeInTheDocument();
-  fireEvent.click(await screen.findByRole('button', { name: /add doctor/i }));
-  fireEvent.change(screen.getByLabelText('Doctor employee'), { target: { value: employee.id } });
-  fireEvent.change(screen.getByLabelText('Available time slots'), { target: { value: '10:00' } });
-  fireEvent.click(screen.getByRole('button', { name: /add time/i }));
-  fireEvent.click(screen.getByRole('button', { name: /save doctor/i }));
-
-  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
-    '/doctors/employees/employee-1/schedule',
-    {
-      method: 'PUT',
-      body: JSON.stringify({ availableTimes: ['10:00'], consultationFee: 650 }),
-    },
-  ));
-  expect(await screen.findByText('Doctor schedule updated successfully!')).toBeInTheDocument();
-  expect(apiFetch).not.toHaveBeenCalledWith('/doctors', expect.objectContaining({ method: 'POST' }));
 });
 
 test('lists and schedules doctors sourced from payroll employees', async () => {

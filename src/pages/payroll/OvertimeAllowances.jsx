@@ -1,19 +1,26 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Clock3, Plus, X } from 'lucide-react';
-import * as overtimeService from '../../services/overtimeAllowanceService';
+import { api as payrollApi } from '../../payrollDesk/payrollApi';
 import { HrDataTable, HrPanelHeading, HrStatusBadge, formatMoney } from '../hrUi';
+import '../../Operations/PayrollPage.css';
 
 const today = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-export default function OvertimeAllowances({ month, canApprove, title = 'Overtime allowances' }) {
+export default function OvertimeAllowances({ canApprove, canConfigure = false, title = 'Overtime requests' }) {
   const [requests, setRequests] = useState([]);
+  const [employeeAllowance, setEmployeeAllowance] = useState(null);
+  const [settings, setSettings] = useState([]);
+  const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showRequest, setShowRequest] = useState(false);
-  const [amounts, setAmounts] = useState({});
+  const [settingRole, setSettingRole] = useState('');
+  const [dailyAllowance, setDailyAllowance] = useState('');
+  const [includeInPayroll, setIncludeInPayroll] = useState({});
+  const [payments, setPayments] = useState({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -21,13 +28,30 @@ export default function OvertimeAllowances({ month, canApprove, title = 'Overtim
     setLoading(true);
     setError('');
     try {
-      setRequests(await overtimeService.getOvertimeAllowances(month, canApprove));
+      if (canApprove) {
+        setRequests(await payrollApi.overtimeRequests());
+      } else {
+        const [requestList, allowance] = await Promise.all([
+          payrollApi.myOvertimeRequests(),
+          payrollApi.myOvertimeAllowance(),
+        ]);
+        setRequests(requestList);
+        setEmployeeAllowance(allowance);
+      }
+      if (canConfigure) {
+        const [configuredSettings, availableRoles] = await Promise.all([
+          payrollApi.overtimeSettings(),
+          payrollApi.overtimeRoles(),
+        ]);
+        setSettings(configuredSettings);
+        setRoles(availableRoles);
+      }
     } catch (requestError) {
       setError(requestError.message || 'Could not load overtime allowance requests');
     } finally {
       setLoading(false);
     }
-  }, [month, canApprove]);
+  }, [canApprove, canConfigure]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -38,7 +62,7 @@ export default function OvertimeAllowances({ month, canApprove, title = 'Overtim
     setError('');
     setNotice('');
     try {
-      await overtimeService.requestOvertimeAllowance({
+      await payrollApi.requestOvertime({
         overtimeDate: form.get('overtimeDate'),
         hours: Number(form.get('hours')),
         reason: form.get('reason'),
@@ -58,12 +82,17 @@ export default function OvertimeAllowances({ month, canApprove, title = 'Overtim
     setError('');
     setNotice('');
     try {
-      await overtimeService.decideOvertimeAllowance(
-        requestRecord, decision, amounts[requestRecord.id],
-      );
-      setNotice(decision === 'approve'
-        ? 'Allowance approved and will be included in the matching draft payroll.'
-        : 'Overtime allowance request rejected.');
+      if (decision === 'approve') {
+        await payrollApi.approveOvertimeRequest(requestRecord.id, {
+          includeInPayroll: Boolean(includeInPayroll[requestRecord.id]),
+        });
+        setNotice(includeInPayroll[requestRecord.id]
+          ? 'Overtime approved for inclusion in the matching payroll.'
+          : 'Overtime approved for separate payment.');
+      } else {
+        await payrollApi.rejectOvertimeRequest(requestRecord.id);
+        setNotice('Overtime request rejected.');
+      }
       await refresh();
     } catch (requestError) {
       setError(requestError.message || 'Could not update overtime allowance request');
@@ -72,44 +101,158 @@ export default function OvertimeAllowances({ month, canApprove, title = 'Overtim
     }
   };
 
+  const saveSetting = async (event) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    setNotice('');
+    try {
+      await payrollApi.saveOvertimeSetting({
+        employeeRole: settingRole,
+        dailyAllowance: Number(dailyAllowance),
+      });
+      setNotice(`Per-diem allowance saved for ${settingRole}.`);
+      setDailyAllowance('');
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message || 'Could not save the role allowance');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const markPaid = async (requestRecord) => {
+    const payment = payments[requestRecord.id] || {};
+    setSubmitting(true);
+    setError('');
+    setNotice('');
+    try {
+      await payrollApi.markOvertimePaid(requestRecord.id, {
+        paymentDate: payment.paymentDate || today(),
+        paymentReference: payment.paymentReference || '',
+      });
+      setNotice('Separate overtime payment recorded as paid.');
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message || 'Could not record overtime payment');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const paymentSummary = (row) => {
+    if (row.status === 'PAID') {
+      return `Paid ${row.paymentDate || ''}${row.paymentReference ? ` · ${row.paymentReference}` : ''}`;
+    }
+    if (row.status === 'INCLUDED_IN_PAYROLL') return `Included in payroll ${row.payrollMonth}`;
+    if (row.status === 'APPROVED' && row.includeInPayroll) return 'Included when payroll is run';
+    return '—';
+  };
+
   const columns = [
     ...(canApprove ? [{ key: 'employeeName', label: 'Employee', render: (row) => (
       <span><strong>{row.employeeName || '—'}</strong><br />{row.employeeCode || '—'}</span>
-    ) }] : []),
+    ) }, { key: 'employeeRole', label: 'Payroll role' }] : []),
     { key: 'overtimeDate', label: 'Overtime date' },
     { key: 'hours', label: 'Hours' },
     { key: 'reason', label: 'Reason' },
-    { key: 'month', label: 'Payroll month' },
-    { key: 'approvedAmount', label: 'Approved allowance', render: (row) => (
-      row.approvedAmount == null ? '—' : formatMoney(row.approvedAmount)
+    { key: 'payrollMonth', label: 'Payroll month' },
+    { key: 'dailyAllowance', label: 'Per-diem allowance', render: (row) => (
+      row.dailyAllowance == null ? 'Not configured' : `${formatMoney(row.dailyAllowance)} / day`
+    ) },
+    { key: 'approvedAmount', label: 'Approved amount', render: (row) => (
+      row.approvedAmount == null ? 'Pending review' : formatMoney(row.approvedAmount)
     ) },
     { key: 'status', label: 'Status', render: (row) => <HrStatusBadge value={row.status} /> },
-    ...(canApprove ? [{ key: 'actions', label: 'Decision', render: (row) => row.status === 'PENDING'
-      ? <div className="hr-overtime-decision">
-        <input aria-label={`Approved amount for ${row.employeeName}`} type="number" min="0.01" step="0.01"
-          value={amounts[row.id] || ''} onChange={(event) => setAmounts((current) => ({
-            ...current, [row.id]: event.target.value,
-          }))} placeholder="Amount (₹)" />
-        <button type="button" className="hr-text-button positive" disabled={submitting || !(Number(amounts[row.id]) > 0)}
-          onClick={() => decide(row, 'approve')} aria-label={`Approve ${row.employeeName}`}>
-          <Check size={16} /> Approve
-        </button>
-        <button type="button" className="hr-text-button negative" disabled={submitting}
-          onClick={() => decide(row, 'reject')} aria-label={`Reject ${row.employeeName}`}>
-          <X size={16} /> Reject
-        </button>
-      </div> : '—',
-    }] : []),
+    ...(canApprove ? [
+      { key: 'payment', label: 'Payment', render: paymentSummary },
+      { key: 'actions', label: 'Review / payment', render: (row) => row.status === 'PENDING'
+        ? <div className="hr-overtime-decision">
+          <label className="hr-overtime-payroll-choice">
+            <input type="checkbox" checked={Boolean(includeInPayroll[row.id])}
+              onChange={(event) => setIncludeInPayroll((current) => ({
+                ...current, [row.id]: event.target.checked,
+              }))} />
+            Include in salary instead of separate payment
+          </label>
+          <button type="button" className="hr-text-button positive"
+            disabled={submitting || !(Number(row.dailyAllowance) > 0)}
+            onClick={() => decide(row, 'approve')} aria-label={`Approve ${row.employeeName}`}>
+            <Check size={16} /> Approve
+          </button>
+          <button type="button" className="hr-text-button negative" disabled={submitting}
+            onClick={() => decide(row, 'reject')} aria-label={`Reject ${row.employeeName}`}>
+            <X size={16} /> Reject
+          </button>
+        </div> : row.status === 'APPROVED' && !row.includeInPayroll
+          ? <div className="hr-overtime-decision">
+            <input aria-label={`Payment date for ${row.employeeName}`} type="date" max={today()}
+              value={payments[row.id]?.paymentDate || today()}
+              onChange={(event) => setPayments((current) => ({
+                ...current,
+                [row.id]: { ...current[row.id], paymentDate: event.target.value },
+              }))} />
+            <input aria-label={`Payment reference for ${row.employeeName}`} type="text" maxLength="100"
+              placeholder="Payment reference (optional)"
+              value={payments[row.id]?.paymentReference || ''}
+              onChange={(event) => setPayments((current) => ({
+                ...current,
+                [row.id]: { ...current[row.id], paymentReference: event.target.value },
+              }))} />
+            <button type="button" className="hr-text-button positive" disabled={submitting}
+              onClick={() => markPaid(row)} aria-label={`Mark paid ${row.employeeName}`}>
+              <Check size={16} /> Mark paid
+            </button>
+          </div> : '—',
+      },
+    ] : []),
   ];
 
   return <section className="hr-panel">
     <HrPanelHeading title={title}
       description={canApprove
-        ? `Review overtime requests and set approved allowance amounts for the ${month} payroll.`
-        : 'Apply for overtime already worked. Approved allowances are included in the relevant monthly payroll.'}
+        ? 'Review requests across all periods. The role-based daily rate is fixed by HR; separate payment is the default.'
+        : 'Request overtime already worked. Each request covers one overtime date at the per-diem rate set for your Payroll role.'}
       action={!canApprove && <button className="hr-button primary" onClick={() => setShowRequest((open) => !open)}>
-        <Plus size={16} /> Request allowance
+        <Plus size={16} /> Request overtime
       </button>} />
+    {canConfigure && <section className="hr-overtime-settings">
+      <HrPanelHeading title="Role-based overtime setup"
+        description="Set the per-diem allowance paid for one approved overtime date." />
+      <form className="hr-overtime-setting-form" onSubmit={saveSetting}>
+        <label className="hr-field"><span>Payroll role *</span>
+          <select aria-label="Payroll role" required value={settingRole}
+            onChange={(event) => setSettingRole(event.target.value)}>
+            <option value="">Select role</option>
+            {roles.map((role) => <option key={role} value={role}>{role}</option>)}
+          </select>
+        </label>
+        <label className="hr-field"><span>Allowance per overtime day (₹) *</span>
+          <input aria-label="Allowance per overtime day" type="number" min="0.01" step="0.01" required
+            value={dailyAllowance} onChange={(event) => setDailyAllowance(event.target.value)} />
+        </label>
+        <button className="hr-button primary" type="submit"
+          disabled={submitting || !settingRole || !(Number(dailyAllowance) > 0)}>Save allowance</button>
+      </form>
+      {settings.length > 0 && <HrDataTable rows={settings} columns={[
+        { key: 'employeeRole', label: 'Payroll role' },
+        { key: 'dailyAllowance', label: 'Per-diem allowance', render: (row) => formatMoney(row.dailyAllowance) },
+        { key: 'updatedBy', label: 'Last updated by' },
+        { key: 'edit', label: 'Action', render: (row) => <button type="button" className="hr-text-button"
+          onClick={() => { setSettingRole(row.employeeRole); setDailyAllowance(String(row.dailyAllowance)); }}>
+          Edit
+        </button> },
+      ]} />}
+      {settings.length === 0 && !loading && <p className="hr-overtime-empty-settings">No role allowances configured yet.</p>}
+    </section>}
+    {canApprove && <p className="hr-overtime-payment-note">
+      Record a payment only after the separate transfer has been completed. Payroll does not initiate bank transfers.
+    </p>}
+    {!canApprove && <p className="hr-overtime-payment-note">
+      {employeeAllowance?.configured
+        ? `Your ${employeeAllowance.employeeRole} per-diem rate is ${formatMoney(employeeAllowance.dailyAllowance)} per overtime date.`
+        : 'A per-diem rate has not been configured for your Payroll role yet; contact HR before submitting.'}
+    </p>}
     {error && <div className="hr-alert error" role="alert">{error}</div>}
     {notice && <div className="hr-alert success" role="status">{notice}</div>}
     {showRequest && <form className="hr-overtime-form" onSubmit={requestAllowance}>
@@ -122,13 +265,13 @@ export default function OvertimeAllowances({ month, canApprove, title = 'Overtim
       <label className="hr-field"><span>Reason *</span>
         <input name="reason" maxLength="500" required />
       </label>
-      <button className="hr-button primary" type="submit" disabled={submitting}>
-        <Clock3 size={16} /> Submit request
+      <button className="hr-button primary" type="submit" disabled={submitting || !employeeAllowance?.configured}>
+        <Clock3 size={16} /> Submit overtime request
       </button>
     </form>}
     {loading ? <div className="hr-loading" role="status">Loading overtime requests…</div>
       : <HrDataTable rows={requests} columns={columns}
         emptyTitle="No overtime requests"
-        emptyDetail={canApprove ? `There are no requests for ${month}.` : 'Your overtime requests will appear here for status tracking.'} />}
+        emptyDetail={canApprove ? 'There are no overtime requests to review.' : 'Your overtime requests will appear here for status tracking.'} />}
   </section>;
 }
