@@ -68,10 +68,14 @@
 }
 .prescription-print-dialog > header,
 .prescription-print-dialog > footer { display: flex; align-items: center; justify-content: space-between; gap: 0.65rem; }
-.prescription-print-dialog > header { border-bottom: 1px solid var(--prescription-line); padding-bottom: 0.8rem; }
+.prescription-print-dialog > header { border-bottom: 2px solid var(--prescription-green); padding-bottom: 0.8rem; }
 .prescription-print-dialog h2,
 .prescription-print-dialog h3 { margin: 0; }
+.prescription-print-brand { display: flex; align-items: center; gap: 0.8rem; }
+.prescription-print-brand img { width: 76px; height: auto; }
+.prescription-print-brand h2 { font-size: 1.05rem; }
 .prescription-print-eyebrow { margin: 0 0 0.2rem; color: var(--prescription-green); font-size: 0.65rem; font-weight: 800; letter-spacing: 0.08em; }
+.prescription-print-contact { margin: 0.15rem 0 0; color: var(--prescription-muted); font-size: 0.68rem; }
 .prescription-print-close { border: 0; background: transparent; color: var(--prescription-muted); font-size: 1.5rem; cursor: pointer; }
 .prescription-print-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; margin: 1rem 0; }
 .prescription-print-meta div { display: grid; gap: 0.18rem; }
@@ -81,8 +85,14 @@
 .prescription-print-medicines li { font-size: 0.78rem; }
 .prescription-print-medicines { border-top: 1px solid var(--prescription-line); padding-top: 0.85rem; }
 .prescription-print-medicines h3 { font-size: 0.9rem; }
-.prescription-print-medicines ul { display: grid; gap: 0.7rem; padding-left: 1.2rem; }
-.prescription-print-medicines li > span { margin-left: 0.3rem; color: var(--prescription-muted); }
+.prescription-print-table-wrap { overflow-x: auto; margin-top: 0.6rem; }
+.prescription-print-medicines table { width: 100%; min-width: 600px; border-collapse: collapse; text-align: left; }
+.prescription-print-medicines th,
+.prescription-print-medicines td { border: 1px solid var(--prescription-line); padding: 0.5rem; font-size: 0.7rem; vertical-align: top; }
+.prescription-print-medicines th { background: #e6f2ed; color: var(--prescription-green); font-size: 0.64rem; text-transform: uppercase; }
+.prescription-print-signature { display: grid; width: min(100%, 300px); gap: 0.2rem; margin: 1.4rem 0 0 auto; color: #17231e; font-size: 0.72rem; }
+.prescription-print-signature-line { height: 1.8rem; border-bottom: 1px solid #63736d; }
+.prescription-print-signature span { color: var(--prescription-muted); }
 .prescription-print-dialog > footer { justify-content: flex-end; margin-top: 1.25rem; }
 
 @media (max-width: 600px) {

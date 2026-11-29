@@ -1,3 +1,10 @@
+export const HOSPITAL_DETAILS = {
+  name: 'MEDCARE HOSPITAL',
+  address: 'Whitefield, Bengaluru',
+  phone: '18000555422',
+  email: 'admin@medora.local',
+};
+
 const toAsciiText = (value) => String(value ?? 'Not recorded')
   .normalize('NFKD')
   .replace(/[^\x20-\x7E]/g, '?');
@@ -37,56 +44,156 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? toAsciiText(value) : date.toLocaleString();
 };
 
-const addField = (lines, label, value) => {
-  wrapText(`${label}: ${value || 'Not recorded'}`).forEach((text, index) => {
-    lines.push({ text: index ? `  ${text}` : text, size: 10 });
-  });
-};
-
-const appendPrescription = (lines, prescription) => {
-  const status = prescription.status ? ` · ${prescription.status}` : '';
-  lines.push({ text: `Medication prescription${status}`, size: 12, bold: true, gapAfter: 3 });
-  (prescription.medications || []).forEach((medicine) => {
-    lines.push({
-      text: `${medicine.name || 'Medicine'}${[medicine.strength, medicine.dosageForm].filter(Boolean).length
-        ? ` · ${[medicine.strength, medicine.dosageForm].filter(Boolean).join(' · ')}`
-        : ''}`,
-      size: 10,
-      bold: true,
-    });
-    addField(lines, 'Dose / route', [medicine.dose, medicine.route].filter(Boolean).join(' / '));
-    addField(lines, 'Frequency', medicine.frequency);
-    addField(lines, 'Duration', medicine.duration);
-    addField(lines, 'Quantity', medicine.quantity);
-    if (medicine.instructions) addField(lines, 'Instructions', medicine.instructions);
-  });
-  if (!prescription.medications?.length) addField(lines, 'Medicines', 'None recorded');
-};
-
 export function createMedicalRecordsPdf(records, profile) {
   const consultations = Array.isArray(records?.consultations) ? records.consultations : [];
   const prescriptions = Array.isArray(records?.prescriptions) ? records.prescriptions : [];
-  const lines = [
-    { text: 'Patient medical records', size: 18, bold: true, gapAfter: 8 },
-    { text: `Patient: ${profile?.patientName || 'Patient'}`, size: 11 },
-    { text: `Patient ID: ${profile?.patientId || 'Not recorded'}`, size: 11, gapAfter: 12 },
-  ];
-  const matchedPrescriptions = new Set();
-
-  if (!consultations.length && !prescriptions.length) {
-    lines.push({ text: 'No consultation or prescription records are available.', size: 11 });
-  }
-
-  consultations.forEach((consultation, index) => {
-    if (index) lines.push({ text: '', size: 8, gapAfter: 8 });
-    lines.push({
-      text: `Visit ${index + 1} · ${formatDate(consultation.createdAt)}`,
-      size: 14,
-      bold: true,
-      gapAfter: 3,
+  const printedDate = new Date().toLocaleDateString('en-GB');
+  const pages = [];
+  let page = [];
+  let y = 0;
+  const startPage = () => {
+    page = [
+      { type: 'text', text: 'Medora AI Health Care', x: 202, y: 775, size: 17, bold: true },
+      { type: 'text', text: 'Patient prescription · Clinical record', x: 222, y: 756, size: 10 },
+      { type: 'text', text: HOSPITAL_DETAILS.name, x: 48, y: 735, size: 9, bold: true },
+      { type: 'text', text: HOSPITAL_DETAILS.address, x: 48, y: 721, size: 8 },
+      { type: 'text', text: `Phone: ${HOSPITAL_DETAILS.phone}   Email: ${HOSPITAL_DETAILS.email}`, x: 48, y: 708, size: 8 },
+      { type: 'line', x1: 48, y1: 698, x2: 564, y2: 698 },
+    ];
+    y = 684;
+  };
+  const ensureSpace = (height) => {
+    if (y - height < 58) {
+      pages.push(page);
+      startPage();
+    }
+  };
+  const addText = (text, x, size = 10, bold = false, maxChars = 86) => {
+    const wrapped = wrapText(text, maxChars);
+    ensureSpace(wrapped.length * (size + 3));
+    wrapped.forEach((line, index) => {
+      page.push({ type: 'text', text: line, x, y: y - index * (size + 3), size, bold });
     });
-    addField(lines, 'Doctor', consultation.doctorName);
-    addField(lines, 'Symptoms', consultation.symptoms);
+    y -= wrapped.length * (size + 3);
+  };
+  const addSection = (title) => {
+    ensureSpace(28);
+    page.push({ type: 'fillRect', x: 48, y: y - 20, width: 516, height: 22 });
+    page.push({ type: 'text', text: title, x: 56, y: y - 14, size: 10, bold: true });
+    page.push({ type: 'line', x1: 48, y1: y - 21, x2: 564, y2: y - 21 });
+    y -= 30;
+  };
+  const addTableRow = (label, value) => {
+    const labelLines = wrapText(label, 24);
+    const valueLines = wrapText(value || 'Not recorded', 56);
+    const rowHeight = Math.max(22, Math.max(labelLines.length, valueLines.length) * 12 + 8);
+    ensureSpace(rowHeight);
+    const top = y;
+    page.push({ type: 'fillRect', x: 48, y: top - rowHeight, width: 148, height: rowHeight });
+    page.push({ type: 'line', x1: 48, y1: top, x2: 564, y2: top });
+    page.push({ type: 'line', x1: 48, y1: top - rowHeight, x2: 564, y2: top - rowHeight });
+    page.push({ type: 'line', x1: 48, y1: top, x2: 48, y2: top - rowHeight });
+    page.push({ type: 'line', x1: 196, y1: top, x2: 196, y2: top - rowHeight });
+    page.push({ type: 'line', x1: 564, y1: top, x2: 564, y2: top - rowHeight });
+    labelLines.forEach((line, index) => page.push({
+      type: 'text', text: line, x: 54, y: top - 14 - index * 12, size: 8, bold: true,
+    }));
+    valueLines.forEach((line, index) => page.push({
+      type: 'text', text: line, x: 204, y: top - 14 - index * 12, size: 9,
+    }));
+    y -= rowHeight;
+  };
+  const medicineColumns = [
+    { title: 'Medicine', width: 126 },
+    { title: 'Dose / route', width: 82 },
+    { title: 'Frequency', width: 76 },
+    { title: 'Duration', width: 68 },
+    { title: 'Qty', width: 42 },
+    { title: 'Instructions', width: 122 },
+  ];
+  const addMedicineTable = (medicines) => {
+    const drawRow = (values, isHeader = false) => {
+      const fontSize = isHeader ? 7 : 8;
+      const cellLines = values.map((value, index) => wrapText(
+        value || '—',
+        Math.max(5, Math.floor(medicineColumns[index].width / (fontSize * 0.55))),
+      ));
+      const rowHeight = Math.max(24, Math.max(...cellLines.map((cell) => cell.length)) * 11 + 8);
+      ensureSpace(rowHeight);
+      const top = y;
+      if (isHeader) page.push({ type: 'fillRect', x: 48, y: top - rowHeight, width: 516, height: rowHeight });
+      page.push({ type: 'line', x1: 48, y1: top, x2: 564, y2: top });
+      page.push({ type: 'line', x1: 48, y1: top - rowHeight, x2: 564, y2: top - rowHeight });
+      let x = 48;
+      cellLines.forEach((lines, index) => {
+        page.push({ type: 'line', x1: x, y1: top, x2: x, y2: top - rowHeight });
+        lines.forEach((line, lineIndex) => page.push({
+          type: 'text',
+          text: line,
+          x: x + 4,
+          y: top - 14 - lineIndex * 11,
+          size: fontSize,
+          bold: isHeader,
+        }));
+        x += medicineColumns[index].width;
+      });
+      page.push({ type: 'line', x1: 564, y1: top, x2: 564, y2: top - rowHeight });
+      y -= rowHeight;
+    };
+    addSection('Medicines');
+    drawRow(medicineColumns.map((column) => column.title), true);
+    if (!medicines.length) {
+      drawRow(['No medicines recorded', '', '', '', '', '']);
+      return;
+    }
+    medicines.forEach((medicine) => drawRow([
+      [medicine.name, medicine.strength, medicine.dosageForm].filter(Boolean).join(' · '),
+      [medicine.dose, medicine.route].filter(Boolean).join(' / '),
+      medicine.frequency,
+      medicine.duration,
+      medicine.quantity,
+      medicine.instructions,
+    ]));
+  };
+  const addSignatureFooter = (doctorName, doctorId, signedAt) => {
+    ensureSpace(82);
+    page.push({ type: 'line', x1: 48, y1: y - 32, x2: 250, y2: y - 32 });
+    page.push({ type: 'text', text: "Doctor's signature", x: 96, y: y - 45, size: 9 });
+    page.push({ type: 'text', text: `Doctor: ${toAsciiText(doctorName || 'Not recorded')}`, x: 340, y: y - 19, size: 8 });
+    page.push({ type: 'text', text: `Doctor ID: ${toAsciiText(doctorId || 'Not recorded')}`, x: 340, y: y - 32, size: 8 });
+    page.push({ type: 'text', text: `Date: ${formatDate(signedAt)}`, x: 340, y: y - 45, size: 8 });
+    page.push({ type: 'text', text: `Printed on: ${printedDate}`, x: 340, y: y - 58, size: 8 });
+    y -= 74;
+  };
+  const addPatientDetails = (doctorName, doctorId, visitDate) => {
+    addSection('Patient and visit details');
+    [
+      ['Patient', profile?.patientName],
+      ['Patient ID', profile?.patientId],
+      ['Age / gender', [profile?.patientAge && `${profile.patientAge} years`, profile?.gender].filter(Boolean).join(' / ')],
+      ['Patient mobile', profile?.patientmobileNo || profile?.mobileNo],
+      ['Doctor', doctorName],
+      ['Doctor ID', doctorId],
+      ['Visit date', formatDate(visitDate)],
+    ].forEach(([label, value]) => addTableRow(label, value));
+  };
+
+  startPage();
+  const matchedPrescriptions = new Set();
+  if (!consultations.length && !prescriptions.length) {
+    addText('No consultation or prescription records are available.', 48, 10);
+  }
+  consultations.forEach((consultation, index) => {
+    if (index) y -= 12;
+    const relatedPrescriptions = prescriptions.filter((prescription) => (
+      prescription.consultationId === consultation.id
+      || (consultation.appointmentId && prescription.appointmentId === consultation.appointmentId)
+    ));
+    const doctorName = consultation.doctorName || relatedPrescriptions[0]?.doctorName;
+    const doctorId = consultation.doctorId || relatedPrescriptions[0]?.doctorId;
+    addSection(`Visit ${index + 1} · ${formatDate(consultation.createdAt)}`);
+    addPatientDetails(doctorName, doctorId, consultation.createdAt);
+    addSection('Clinical details');
     const vitals = [
       ['Blood pressure', consultation.bloodPressure],
       ['Pulse', consultation.pulse],
@@ -94,62 +201,35 @@ export function createMedicalRecordsPdf(records, profile) {
       ['Oxygen saturation', consultation.oxygenSaturation],
       ['Weight', consultation.weight],
     ].filter(([, value]) => value);
-    addField(lines, 'Vitals', vitals.map(([label, value]) => `${label}: ${value}`).join('; '));
-    addField(lines, 'Diagnosis', consultation.diagnosis);
-    addField(lines, 'Prescription / plan', consultation.prescription);
-    if (consultation.labOrders?.length) addField(lines, 'Lab / diagnostic orders', consultation.labOrders.join(', '));
-    if (consultation.doctorNotes) addField(lines, 'Doctor notes', consultation.doctorNotes);
-    if (consultation.followUpDate) addField(lines, 'Follow-up date', consultation.followUpDate);
-
-    const relatedPrescriptions = prescriptions.filter((prescription) => (
-      prescription.consultationId === consultation.id
-      || (consultation.appointmentId && prescription.appointmentId === consultation.appointmentId)
-    ));
+    [
+      ['Symptoms', consultation.symptoms],
+      ['Vitals', vitals.map(([label, value]) => `${label}: ${value}`).join('; ')],
+      ['Diagnosis', consultation.diagnosis],
+      ['Prescription / plan', consultation.prescription],
+      ['Tests advised', Array.isArray(consultation.labOrders)
+        ? consultation.labOrders.join(', ')
+        : consultation.labOrders],
+      ['Doctor notes', consultation.doctorNotes],
+      ['Follow-up date', consultation.followUpDate],
+    ].forEach(([label, value]) => addTableRow(label, value));
     relatedPrescriptions.forEach((prescription) => {
       matchedPrescriptions.add(prescription);
-      appendPrescription(lines, prescription);
+      addMedicineTable(prescription.medications || []);
     });
+    if (!relatedPrescriptions.length) addMedicineTable([]);
+    addSignatureFooter(doctorName, doctorId, consultation.createdAt);
   });
 
-  const otherPrescriptions = prescriptions.filter((prescription) => !matchedPrescriptions.has(prescription));
-  if (otherPrescriptions.length) {
-    lines.push({ text: 'Other medication prescriptions', size: 14, bold: true, gapAfter: 4 });
-    otherPrescriptions.forEach((prescription) => {
-      lines.push({ text: `Date: ${formatDate(prescription.createdAt)}`, size: 10 });
-      addField(lines, 'Doctor', prescription.doctorName);
-      addField(lines, 'Diagnosis', prescription.diagnosis);
-      appendPrescription(lines, prescription);
-    });
-  }
-
-  const pages = [];
-  let page = [];
-  let y = 735;
-  const startPage = () => {
-    page = [
-      { text: 'MEDCARE HOSPITAL', y: 775, size: 10, bold: true },
-      { text: 'Patient medical record', y: 755, size: 14, bold: true },
-    ];
-    y = 735;
-  };
-  startPage();
-  lines.forEach((line) => {
-    const height = line.size + 5 + (line.gapAfter || 0);
-    if (y - height < 48) {
-      pages.push(page);
-      startPage();
-    }
-    wrapText(line.text).forEach((text) => {
-      if (y - line.size - 5 < 48) {
-        pages.push(page);
-        startPage();
-      }
-      page.push({ text, y, size: line.size, bold: line.bold });
-      y -= line.size + 5;
-    });
-    y -= line.gapAfter || 0;
+  prescriptions.filter((prescription) => !matchedPrescriptions.has(prescription)).forEach((prescription) => {
+    addSection('Medication prescription');
+    const doctorName = prescription.doctorName;
+    const doctorId = prescription.doctorId;
+    addPatientDetails(doctorName, doctorId, prescription.createdAt);
+    addTableRow('Diagnosis', prescription.diagnosis);
+    addMedicineTable(prescription.medications || []);
+    addSignatureFooter(doctorName, doctorId, prescription.createdAt);
   });
-  if (page.length) pages.push(page);
+  pages.push(page);
 
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -160,9 +240,15 @@ export function createMedicalRecordsPdf(records, profile) {
   pages.forEach((pageLines, index) => {
     const pageId = 5 + index * 2;
     const streamId = pageId + 1;
-    const content = pageLines.map((line) => (
-      `BT /${line.bold ? 'F2' : 'F1'} ${line.size} Tf 48 ${line.y} Td (${escapePdfText(line.text)}) Tj ET`
-    )).join('\n');
+    const content = pageLines.map((item) => {
+      if (item.type === 'line') {
+        return `0.82 0.87 0.84 RG 0.6 w ${item.x1} ${item.y1} m ${item.x2} ${item.y2} l S`;
+      }
+      if (item.type === 'fillRect') {
+        return `0.92 0.96 0.94 rg ${item.x} ${item.y} ${item.width} ${item.height} re f`;
+      }
+      return `BT /${item.bold ? 'F2' : 'F1'} ${item.size} Tf ${item.x} ${item.y} Td (${escapePdfText(item.text)}) Tj ET`;
+    }).join('\n');
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${streamId} 0 R >>`,
       `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,

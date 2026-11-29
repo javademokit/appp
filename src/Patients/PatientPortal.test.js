@@ -12,6 +12,12 @@ jest.mock('./appointmentConfirmation', () => ({
 jest.mock('./medicalRecordsPdf', () => ({
   createMedicalRecordsPdf: jest.fn(),
   downloadMedicalRecordsPdf: jest.fn(),
+  HOSPITAL_DETAILS: {
+    name: 'MEDCARE HOSPITAL',
+    address: 'Whitefield, Bengaluru',
+    phone: '18000555422',
+    email: 'admin@medora.local',
+  },
 }));
 
 const originalCreateObjectURL = window.URL.createObjectURL;
@@ -246,9 +252,10 @@ test('shows prescription visits and opens or downloads their medical record PDF'
   expect(screen.queryByRole('button', { name: 'Complete consultation' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'View and print' }));
 
-  expect(screen.getByRole('dialog', { name: 'Visit prescription' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Patient prescription' })).toBeInTheDocument();
   expect(screen.getByText('Recurring headache')).toBeInTheDocument();
-  expect(screen.getByText('Amoxicillin')).toBeInTheDocument();
+  expect(screen.getByText((_, element) => element.tagName === 'TD'
+    && element.textContent.includes('Amoxicillin'))).toBeInTheDocument();
   expect(screen.getAllByText('CBC')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Print prescription' }));
   expect(createMedicalRecordsPdf).toHaveBeenCalledWith({

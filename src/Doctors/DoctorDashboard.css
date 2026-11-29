@@ -419,11 +419,11 @@
     font: 12pt Arial, sans-serif !important;
   }
   .printable-prescription header { display: flex; justify-content: space-between; border-bottom: 2px solid #222; padding-bottom: 12px; font-size: 16pt; }
-  .print-prescription-details { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 20px 0; }
-  .print-prescription-details div { display: flex; gap: 8px; }
+  .print-prescription-details { width: 100%; margin: 20px 0; border-collapse: collapse; }
   .printable-prescription table { width: 100%; border-collapse: collapse; }
   .printable-prescription th,
   .printable-prescription td { border: 1px solid #777; padding: 7px; text-align: left; vertical-align: top; }
+  .print-prescription-details th { width: 26%; background: #f0f0f0; color: #555; text-transform: uppercase; }
   .print-prescription-footer { margin-top: 28px; border-top: 1px solid #777; padding-top: 10px; }
 
   html[data-doctor-print-view] body * { visibility: hidden !important; }

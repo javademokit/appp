@@ -60,7 +60,12 @@ test('doctor reviews a linked patient and completes a consultation using persist
       return {
         ok: true,
         json: async () => ({
-          doctor: { id: 'doctor-1', doctorName: 'Dr. Example', doctorSpecialistName: 'Cardiology' },
+          doctor: {
+            id: 'doctor-1',
+            employeeId: 'DT-B5173AB8',
+            doctorName: 'Dr. Example',
+            doctorSpecialistName: 'Cardiology',
+          },
           appointments: [appointment],
           waitingCount: 1,
           followUpCount: 1,
@@ -252,6 +257,12 @@ test('doctor reviews a linked patient and completes a consultation using persist
   expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('Headache'));
   expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('Review if symptoms persist'));
   expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('Amoxicillin'));
+  const consultationMarkup = printWindow.document.write.mock.calls[0][0];
+  expect(consultationMarkup).toContain('<table class="details">');
+  expect(consultationMarkup).toContain('<th scope="row">PATIENT</th>');
+  expect(consultationMarkup).toContain('<th scope="row">DOCTOR ID</th><td>DT-B5173AB8</td>');
+  expect(consultationMarkup).not.toContain('<td>doctor-1</td>');
+  expect(consultationMarkup).toMatch(/<th scope="row">VISIT DATE<\/th><td>\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}<\/td>/);
   fireEvent.click(await screen.findByRole('button', { name: 'Print prescription' }));
   expect(openPrintWindow).toHaveBeenCalledWith('', '_blank');
   expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('MEDCARE HOSPITAL'));
@@ -542,7 +553,7 @@ test('doctor can review and print an earlier prescription for an assigned patien
   apiFetch.mockImplementation(async (path, options = {}) => {
     if (path === '/doctor-portal/dashboard') {
       return { ok: true, json: async () => ({
-        doctor: { id: 'doctor-1', doctorName: 'Dr. Example' },
+        doctor: { id: 'doctor-1', employeeId: 'DT-B5173AB8', doctorName: 'Dr. Example' },
         appointments: [appointment],
         waitingCount: 1,
         followUpCount: 0,
@@ -597,6 +608,16 @@ test('doctor can review and print an earlier prescription for an assigned patien
 
   expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('Earlier diagnosis'));
   expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('Previously prescribed medicine'));
+  expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('class="details"'));
+  expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('<th scope="row">PATIENT</th>'));
+  expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('<th scope="row">PATIENT ID</th>'));
+  expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining(
+    '<th scope="row">DOCTOR ID</th><td>DT-B5173AB8</td>',
+  ));
+  expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringContaining('<th scope="row">VISIT DATE</th>'));
+  expect(printWindow.document.write).toHaveBeenCalledWith(expect.stringMatching(
+    /<th scope="row">VISIT DATE<\/th><td>\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}<\/td>/,
+  ));
   expect(printWindow.print).toHaveBeenCalled();
 });
 

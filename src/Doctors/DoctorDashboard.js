@@ -93,6 +93,18 @@ function escapePrintValue(value) {
   })[character]);
 }
 
+function formatPrintDate(value) {
+  const date = value ? new Date(value) : new Date();
+  return Number.isNaN(date.getTime()) ? String(value || 'Date not recorded') : date.toLocaleString('en-GB');
+}
+
+function getDoctorDisplayId(recordedId, doctorProfile) {
+  const id = String(recordedId || '').trim();
+  const employeeId = String(doctorProfile?.employeeId || '').trim();
+  if (employeeId && (!id || id === doctorProfile.id || id === employeeId)) return employeeId;
+  return /^DT-[A-Z0-9]+$/i.test(id) ? id : 'Not recorded';
+}
+
 function PayslipDownloadPanel({
   month,
   year,
@@ -400,9 +412,21 @@ export default function DoctorDashboard() {
         patientName: selectedAppointment.patientName,
         patientId: selectedAppointment.patientId,
         doctorName: dashboard?.doctor?.doctorName,
+        doctorId: result.consultation.doctorId || dashboard?.doctor?.id,
         medicationPrescription: result.medicationPrescription?.id ? result.medicationPrescription : null,
       });
-      if (result.medicationPrescription?.id) setPrintablePrescription(result.medicationPrescription);
+      if (result.medicationPrescription?.id) {
+        setPrintablePrescription({
+          ...result.medicationPrescription,
+          patientName: result.medicationPrescription.patientName || selectedAppointment.patientName,
+          patientId: result.medicationPrescription.patientId || selectedAppointment.patientId,
+          doctorName: result.medicationPrescription.doctorName || dashboard?.doctor?.doctorName,
+          doctorId: dashboard?.doctor?.employeeId
+            || result.medicationPrescription.doctorId
+            || result.consultation.doctorId
+            || dashboard?.doctor?.id,
+        });
+      }
       setSuccess(`Consultation saved for ${selectedAppointment.patientName}.`);
       setSelectedAppointment(null);
       setConsultationDraftId('');
@@ -560,9 +584,14 @@ export default function DoctorDashboard() {
       return;
     }
 
-    const prescriptionDate = prescription.createdAt
-      ? new Date(prescription.createdAt).toLocaleDateString()
-      : new Date().toLocaleDateString();
+    const prescriptionDate = formatPrintDate(prescription.createdAt);
+    const patientName = prescription.patientName || patient360?.patient?.patientName || selectedAppointment?.patientName;
+    const patientId = prescription.patientId || patient360?.patient?.patientId || selectedAppointment?.patientId;
+    const doctorName = prescription.doctorName || doctor?.doctorName;
+    const doctorId = getDoctorDisplayId(
+      prescription.doctor?.employeeId || prescription.doctorId || prescription.doctor?.id,
+      doctor,
+    );
     const medicationRows = (prescription.medications || []).map((item) => `
       <tr>
         <td>${escapePrintValue(item.name)} ${escapePrintValue([item.strength, item.dosageForm].filter(Boolean).join(' · '))}</td>
@@ -580,7 +609,7 @@ export default function DoctorDashboard() {
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Medication prescription · ${escapePrintValue(prescription.patientName)}</title>
+          <title>Medication prescription · ${escapePrintValue(patientName)}</title>
           <style>
             @page { size: A4; margin: 16mm; }
             body { color: #111; background: #fff; font: 12px Arial, sans-serif; }
@@ -589,9 +618,9 @@ export default function DoctorDashboard() {
             header span { font-size: 16px; }
             .print-brand { display: flex; align-items: center; gap: 12px; }
             .print-brand img { width: 105px; height: auto; }
-            .details { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; margin: 20px 0; }
-            .details div { display: grid; gap: 3px; }
-            .details b { color: #555; font-size: 10px; text-transform: uppercase; }
+            .details { width: 100%; margin: 20px 0; border-collapse: collapse; }
+            .details th, .details td { border: 1px solid #777; padding: 8px; text-align: left; vertical-align: top; }
+            .details th { width: 26%; background: #f0f0f0; color: #555; font-size: 10px; text-transform: uppercase; }
             h2 { margin: 22px 0 8px; font-size: 15px; }
             table { width: 100%; border-collapse: collapse; }
             th, td { border: 1px solid #777; padding: 8px; text-align: left; vertical-align: top; }
@@ -602,13 +631,14 @@ export default function DoctorDashboard() {
         </head>
         <body>
           <header><div class="print-brand"><img src="/medora_ai_logo.svg" alt="Medora AI"><strong>MEDCARE HOSPITAL</strong></div><span>Medication prescription</span></header>
-          <section class="details">
-            <div><b>Patient</b><span>${escapePrintValue(prescription.patientName)}</span></div>
-            <div><b>Patient ID</b><span>${escapePrintValue(prescription.patientId)}</span></div>
-            <div><b>Doctor</b><span>${escapePrintValue(prescription.doctorName)}</span></div>
-            <div><b>Date</b><span>${escapePrintValue(prescriptionDate)}</span></div>
-            <div><b>Diagnosis</b><span>${escapePrintValue(prescription.diagnosis)}</span></div>
-          </section>
+          <table class="details"><tbody>
+            <tr><th scope="row">PATIENT</th><td>${escapePrintValue(patientName || 'Not recorded')}</td></tr>
+            <tr><th scope="row">PATIENT ID</th><td>${escapePrintValue(patientId || 'Not recorded')}</td></tr>
+            <tr><th scope="row">DOCTOR</th><td>${escapePrintValue(doctorName || 'Not recorded')}</td></tr>
+            <tr><th scope="row">DOCTOR ID</th><td>${escapePrintValue(doctorId || 'Not recorded')}</td></tr>
+            <tr><th scope="row">VISIT DATE</th><td>${escapePrintValue(prescriptionDate)}</td></tr>
+            <tr><th scope="row">DIAGNOSIS</th><td>${escapePrintValue(prescription.diagnosis || 'Not recorded')}</td></tr>
+          </tbody></table>
           <h2>Medicines</h2>
           <table>
             <thead><tr><th>Medicine</th><th>Dose / route</th><th>Frequency</th><th>Duration</th><th>Qty</th><th>Instructions</th></tr></thead>
@@ -632,9 +662,12 @@ export default function DoctorDashboard() {
       return;
     }
 
-    const recordDate = record.createdAt
-      ? new Date(record.createdAt).toLocaleString()
-      : record.appointmentDate || new Date().toLocaleString();
+    const recordDate = formatPrintDate(record.createdAt || record.appointmentDate);
+    const recordDoctorName = record.doctorName || doctor?.doctorName;
+    const recordDoctorId = getDoctorDisplayId(
+      record.doctor?.employeeId || record.doctorId || record.medicationPrescription?.doctorId,
+      doctor,
+    );
     const vitals = [
       ['Blood pressure', record.bloodPressure],
       ['Pulse', record.pulse],
@@ -680,9 +713,9 @@ export default function DoctorDashboard() {
             header span { font-size: 16px; }
             .print-brand { display: flex; align-items: center; gap: 12px; }
             .print-brand img { width: 105px; height: auto; }
-            .details { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; margin: 20px 0; }
-            .details div { display: grid; gap: 3px; }
-            .details b { color: #555; font-size: 10px; text-transform: uppercase; }
+            .details { width: 100%; margin: 20px 0; border-collapse: collapse; }
+            .details th, .details td { border: 1px solid #777; padding: 8px; text-align: left; vertical-align: top; }
+            .details th { width: 26%; background: #f0f0f0; color: #555; font-size: 10px; text-transform: uppercase; }
             h2 { margin: 16px 0 5px; font-size: 14px; }
             p { margin: 4px 0 10px; white-space: pre-wrap; }
             table { width: 100%; border-collapse: collapse; }
@@ -694,12 +727,13 @@ export default function DoctorDashboard() {
         </head>
         <body>
           <header><div class="print-brand"><img src="/medora_ai_logo.svg" alt="Medora AI"><strong>MEDCARE HOSPITAL</strong></div><span>Consultation record</span></header>
-          <section class="details">
-            <div><b>Patient</b><span>${escapePrintValue(record.patientName)}</span></div>
-            <div><b>Patient ID</b><span>${escapePrintValue(record.patientId)}</span></div>
-            <div><b>Doctor</b><span>${escapePrintValue(record.doctorName)}</span></div>
-            <div><b>Visit date</b><span>${escapePrintValue(recordDate)}</span></div>
-          </section>
+          <table class="details"><tbody>
+            <tr><th scope="row">PATIENT</th><td>${escapePrintValue(record.patientName || 'Not recorded')}</td></tr>
+            <tr><th scope="row">PATIENT ID</th><td>${escapePrintValue(record.patientId || 'Not recorded')}</td></tr>
+            <tr><th scope="row">DOCTOR</th><td>${escapePrintValue(recordDoctorName || 'Not recorded')}</td></tr>
+            <tr><th scope="row">DOCTOR ID</th><td>${escapePrintValue(recordDoctorId || 'Not recorded')}</td></tr>
+            <tr><th scope="row">VISIT DATE</th><td>${escapePrintValue(recordDate)}</td></tr>
+          </tbody></table>
           ${sections}
           <h2>Medicine prescription</h2>
           <table>
@@ -895,6 +929,7 @@ export default function DoctorDashboard() {
                       patientName: item.patientName || appointment?.patientName || 'Patient',
                       patientId: item.patientId || appointment?.patientId,
                       doctorName: item.doctorName || doctor?.doctorName,
+                      doctorId: getDoctorDisplayId(item.doctorId, doctor),
                     };
                     const recordDate = item.createdAt || appointment?.date;
                     return <tr key={item.id}>
@@ -1196,13 +1231,14 @@ export default function DoctorDashboard() {
           </div>
           {printablePrescription && <section className="printable-prescription" aria-label="Printable medication prescription">
             <header><div className="print-brand"><BrandLogo alt="Medora AI" /><strong>MEDCARE HOSPITAL</strong></div><span>Medication prescription</span></header>
-            <div className="print-prescription-details">
-              <div><b>Patient</b><span>{printablePrescription.patientName}</span></div>
-              <div><b>Patient ID</b><span>{printablePrescription.patientId}</span></div>
-              <div><b>Doctor</b><span>{printablePrescription.doctorName}</span></div>
-              <div><b>Date</b><span>{printablePrescription.createdAt ? new Date(printablePrescription.createdAt).toLocaleDateString() : new Date().toLocaleDateString()}</span></div>
-              <div><b>Diagnosis</b><span>{printablePrescription.diagnosis}</span></div>
-            </div>
+            <table className="print-prescription-details"><tbody>
+              <tr><th scope="row">PATIENT</th><td>{printablePrescription.patientName || selectedAppointment?.patientName || 'Not recorded'}</td></tr>
+              <tr><th scope="row">PATIENT ID</th><td>{printablePrescription.patientId || selectedAppointment?.patientId || 'Not recorded'}</td></tr>
+              <tr><th scope="row">DOCTOR</th><td>{printablePrescription.doctorName || doctor?.doctorName || 'Not recorded'}</td></tr>
+              <tr><th scope="row">DOCTOR ID</th><td>{getDoctorDisplayId(printablePrescription.doctorId, doctor)}</td></tr>
+              <tr><th scope="row">VISIT DATE</th><td>{formatPrintDate(printablePrescription.createdAt)}</td></tr>
+              <tr><th scope="row">DIAGNOSIS</th><td>{printablePrescription.diagnosis || 'Not recorded'}</td></tr>
+            </tbody></table>
             <h2>Medicines</h2>
             <table><thead><tr><th>Medicine</th><th>Dose / route</th><th>Frequency</th><th>Duration</th><th>Qty</th><th>Instructions</th></tr></thead>
               <tbody>{printablePrescription.medications?.map((item, index) => <tr key={`${item.medicationId}-${index}`}>
