@@ -48,6 +48,16 @@ test('patient login directs patient accounts to the patient portal', async () =>
   await waitFor(() => expect(window.location.pathname).toBe('/PatientPortal'));
 });
 
+test('general login defaults mixed patient and doctor accounts to the patient portal', async () => {
+  mockSuccessfulLogin(['DOCTOR', 'PATIENT']);
+  renderLogin();
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'patient-doctor@example.test' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'test-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
+
+  await waitFor(() => expect(window.location.pathname).toBe('/PatientPortal'));
+});
+
 test('hospital CRM login directs CRM staff to the appointment-capable dashboard', async () => {
   mockSuccessfulLogin(['CRM_EXECUTIVE']);
   renderLogin('hospital');

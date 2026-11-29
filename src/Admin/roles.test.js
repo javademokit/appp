@@ -10,6 +10,8 @@ test.each([
   [['BILLING_EXECUTIVE'], '/HospitalDashboard'],
   [['CLINIC_ADMIN'], '/AdminDashboard'],
   [['PATIENT'], '/PatientPortal'],
+  [['DOCTOR', 'PATIENT'], '/PatientPortal'],
+  [['RECEPTIONIST', 'PATIENT'], '/PatientPortal'],
   [['unknown-role'], null],
 ])('routes role set %j to the appropriate portal', (roles, expectedPath) => {
   expect(getPortalPathForRoles(roles)).toBe(expectedPath);

@@ -680,20 +680,82 @@
   .patient-portal-brand .brand-logo { width: 4.7rem; }
   .ambulance-driver-page .driver-brand-logo { width: 4.7rem; }
 }
-.patient-portal-profile {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  color: #334155;
-}
-
-.patient-portal-profile strong {
-  color: #0f172a;
-}
-
 .patient-portal-payment-note {
   display: block;
   margin-top: 0.35rem;
   color: var(--clinic-muted);
   font-size: 0.7rem;
+}
+
+.patient-medical-record-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.patient-medical-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.patient-medical-record {
+  border-top: 1px solid var(--clinic-line);
+  padding: 1rem 0;
+}
+
+.patient-medical-record-heading h3,
+.patient-medication-record h4 {
+  margin: 0;
+  color: var(--clinic-ink);
+}
+
+.patient-medical-record-heading p,
+.patient-medication-record p {
+  margin: 0.3rem 0 0;
+  color: var(--clinic-muted);
+}
+
+.patient-medical-record-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0;
+}
+
+.patient-medical-record-details dt {
+  color: var(--clinic-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.patient-medical-record-details dd {
+  margin: 0.2rem 0 0;
+  color: var(--clinic-ink);
+  white-space: pre-wrap;
+}
+
+.patient-medication-record {
+  margin-top: 0.9rem;
+  border-left: 3px solid var(--clinic-primary, #2563eb);
+  padding-left: 0.8rem;
+}
+
+.patient-medication-record ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.patient-medication-record li + li {
+  margin-top: 0.65rem;
+}
+
+@media (max-width: 640px) {
+  .patient-medical-record-heading {
+    flex-direction: column;
+  }
 }

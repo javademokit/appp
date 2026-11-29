@@ -43,7 +43,7 @@ test('opens salary setup from a PayrollPortal link', () => {
 test('opens the payroll desk from overtime, history, and approval links', () => {
   window.history.pushState({}, '', '/AdminDashboard?section=payroll&payrollView=overtime');
   const { unmount } = render(<AdminDashboard />);
-  expect(screen.getByText('Payroll desk run')).toBeInTheDocument();
+  expect(screen.getByText('Payroll desk overtime')).toBeInTheDocument();
   unmount();
 
   window.history.pushState({}, '', '/AdminDashboard?section=payroll&payrollView=history');
@@ -53,7 +53,7 @@ test('opens the payroll desk from overtime, history, and approval links', () => 
 
   window.history.pushState({}, '', '/AdminDashboard?section=payroll&payrollView=approval');
   render(<AdminDashboard />);
-  expect(screen.getByText('Payroll desk run')).toBeInTheDocument();
+  expect(screen.getByText('Payroll desk overtime')).toBeInTheDocument();
 
   window.history.pushState({}, '', '/');
 });

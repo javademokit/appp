@@ -122,6 +122,9 @@ export const api = {
 
   myOvertimeRequests: () => req("/overtime-requests/mine"),
   overtimeRequests: () => req("/overtime-requests"),
+  myOvertimeBankDetails: () => req("/overtime-requests/bank-details"),
+  saveMyOvertimeBankDetails: (body) => req("/overtime-requests/bank-details", "PUT", body),
+  overtimePayoutDetails: (id) => req(`/overtime-requests/${encodeURIComponent(id)}/payout-details`),
   requestOvertime: (body) => req("/overtime-requests", "POST", body),
   approveOvertimeRequest: (id, body) => req(`/overtime-requests/${encodeURIComponent(id)}/approve`, "PUT", body),
   rejectOvertimeRequest: (id) => req(`/overtime-requests/${encodeURIComponent(id)}/reject`, "PUT", {}),

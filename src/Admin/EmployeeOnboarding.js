@@ -448,7 +448,7 @@ export default function EmployeeOnboarding() {
                   <input key={fileInputVersion.profilePicture || 0} type="file" accept="image/jpeg,image/png"
                     aria-label="Upload profile picture" onChange={selectProfilePicture} />
                 </label>
-                {profilePicturePreview && <img src={profilePicturePreview} alt="Employee profile picture preview" />}
+                {profilePicturePreview && <img src={profilePicturePreview} alt="Selected employee profile preview" />}
                 {profilePictureError && <p className="employee-onboarding-profile-error" role="alert">{profilePictureError}</p>}
               </div>
             </div>

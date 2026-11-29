@@ -6,6 +6,40 @@ jest.mock('../API/api', () => ({ apiFetch: jest.fn() }));
 
 afterEach(() => jest.clearAllMocks());
 
+test('registers new patient records from the hospital patient directory', async () => {
+  const patient = {
+    id: 'patient-db-id',
+    patientId: 'PT-900001',
+    patientName: 'New Patient',
+    patientmobileNo: '5551234567',
+    patientEmailId: 'new.patient@example.test',
+  };
+  apiFetch.mockImplementation(async (path, options = {}) => {
+    if (path === '/patients' && options.method === 'POST') {
+      return { ok: true, json: async () => patient };
+    }
+    if (path === '/patients') return { ok: true, json: async () => [patient] };
+    if (path === '/nursing/nurses') return { ok: true, json: async () => [] };
+    if (path === '/nursing/wards') return { ok: true, json: async () => [] };
+    if (path === '/users/me') return { ok: true, json: async () => ({ roles: ['RECEPTIONIST'] }) };
+    throw new Error(`Unexpected API request: ${path}`);
+  });
+
+  render(<Patients />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add patient' }));
+  fireEvent.change(screen.getByLabelText('Patient name'), { target: { value: 'New Patient' } });
+  fireEvent.change(screen.getByLabelText('Mobile number'), { target: { value: '5551234567' } });
+  fireEvent.change(screen.getByLabelText('Email (optional)'), { target: { value: 'new.patient@example.test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Register patient' }));
+
+  await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/patients', expect.objectContaining({
+    method: 'POST',
+    body: expect.stringContaining('"patientName":"New Patient"'),
+  })));
+  expect(await screen.findByText('Patient ID: PT-900001')).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('New Patient registered with Patient ID PT-900001.');
+});
+
 test('assigns and persists a selected nurse for an admitted patient', async () => {
   const patient = {
     id: 'patient-db-id',

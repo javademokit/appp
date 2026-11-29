@@ -1,0 +1,100 @@
+.patient-prescriptions {
+  --prescription-line: #d7e1dc;
+  --prescription-muted: #63736d;
+  --prescription-green: #1e6b52;
+}
+
+.patient-prescriptions > section { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.patient-prescriptions .panel {
+  overflow: hidden;
+  border: 1px solid var(--prescription-line);
+  border-radius: 12px;
+  background: #fff;
+}
+.patient-prescriptions .who,
+.patient-prescriptions .visit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 16px 18px;
+}
+.patient-prescriptions .who h2,
+.patient-prescriptions .sec h2 { margin: 0; color: #17231e; font-size: 1rem; }
+.patient-prescriptions .who p { margin: 0.3rem 0 0; color: var(--prescription-muted); font-size: 0.78rem; }
+.patient-prescriptions .who .id { color: var(--prescription-green); font-weight: 750; }
+.patient-prescriptions .sec { margin-top: 12px; }
+.patient-prescriptions .sec > h2 { padding: 14px 18px 10px; }
+.patient-prescriptions .visit { border-top: 1px solid var(--prescription-line); padding: 13px 18px; }
+.patient-prescriptions .visit b { color: #17231e; font-size: 0.86rem; }
+.patient-prescriptions .visit span { color: var(--prescription-muted); font-size: 0.74rem; }
+.patient-prescriptions .btn {
+  min-height: 36px;
+  border: 1px solid var(--prescription-line);
+  border-radius: 8px;
+  padding: 0.45rem 0.8rem;
+  background: #fff;
+  color: #17231e;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.patient-prescriptions .btn.pri { border-color: var(--prescription-green); background: var(--prescription-green); color: #fff; }
+.patient-prescriptions .empty { padding: 18px; color: var(--prescription-muted); font-size: 0.8rem; }
+.patient-prescriptions .body.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 16px; }
+.patient-prescriptions .muted { color: var(--prescription-muted); font-size: 0.77rem; }
+.patient-prescriptions .chip { border-radius: 999px; padding: 6px 11px; background: #e6f2ed; color: var(--prescription-green); font-size: 0.75rem; }
+
+.prescription-print-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(12 24 19 / 55%);
+}
+.prescription-print-dialog {
+  width: min(100%, 720px);
+  max-height: min(90vh, 900px);
+  overflow: auto;
+  border: 1px solid var(--prescription-line);
+  border-radius: 14px;
+  padding: 1.25rem;
+  background: #fff;
+  color: #17231e;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 22%);
+}
+.prescription-print-dialog > header,
+.prescription-print-dialog > footer { display: flex; align-items: center; justify-content: space-between; gap: 0.65rem; }
+.prescription-print-dialog > header { border-bottom: 1px solid var(--prescription-line); padding-bottom: 0.8rem; }
+.prescription-print-dialog h2,
+.prescription-print-dialog h3 { margin: 0; }
+.prescription-print-eyebrow { margin: 0 0 0.2rem; color: var(--prescription-green); font-size: 0.65rem; font-weight: 800; letter-spacing: 0.08em; }
+.prescription-print-close { border: 0; background: transparent; color: var(--prescription-muted); font-size: 1.5rem; cursor: pointer; }
+.prescription-print-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; margin: 1rem 0; }
+.prescription-print-meta div { display: grid; gap: 0.18rem; }
+.prescription-print-meta b { color: var(--prescription-muted); font-size: 0.7rem; }
+.prescription-print-meta span,
+.prescription-print-medicines p,
+.prescription-print-medicines li { font-size: 0.78rem; }
+.prescription-print-medicines { border-top: 1px solid var(--prescription-line); padding-top: 0.85rem; }
+.prescription-print-medicines h3 { font-size: 0.9rem; }
+.prescription-print-medicines ul { display: grid; gap: 0.7rem; padding-left: 1.2rem; }
+.prescription-print-medicines li > span { margin-left: 0.3rem; color: var(--prescription-muted); }
+.prescription-print-dialog > footer { justify-content: flex-end; margin-top: 1.25rem; }
+
+@media (max-width: 600px) {
+  .patient-prescriptions .who,
+  .patient-prescriptions .visit { align-items: flex-start; flex-direction: column; }
+  .prescription-print-meta { grid-template-columns: 1fr; }
+  .prescription-print-dialog > footer { flex-wrap: wrap; }
+}
+
+@media print {
+  .prescription-print-backdrop { position: static; display: block; padding: 0; background: #fff; }
+  .prescription-print-dialog { width: auto; max-height: none; overflow: visible; border: 0; padding: 0; box-shadow: none; }
+  .prescription-print-dialog > footer,
+  .prescription-print-close { display: none; }
+}

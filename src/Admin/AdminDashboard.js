@@ -13,6 +13,10 @@ const getAdminSection = () => {
   return ["users", "employees", "payroll", "salary", "overtime-allowances"].includes(section)
     ? section === "overtime-allowances" ? "payroll" : section : "employees";
 };
+const getInitialPayrollTab = () => {
+  const payrollView = new URLSearchParams(window.location.search).get("payrollView");
+  return ["approval", "overtime"].includes(payrollView) ? "overtime" : "run";
+};
 const AdminDashboard = () => {
   const [activeSection, setActiveSection] = useState(getAdminSection);
 
@@ -61,7 +65,7 @@ const AdminDashboard = () => {
       <section className="admin-content" aria-live="polite">
         {activeSection === "users" ? <UserAccessPage />
           : activeSection === "employees" ? <EmployeeOnboarding />
-          : activeSection === "payroll" ? <PayrollDesk initialTab="run" />
+          : activeSection === "payroll" ? <PayrollDesk initialTab={getInitialPayrollTab()} />
             : activeSection === "salary" ? <PayrollDesk initialTab="str" />
             : <PayrollDesk initialTab="emp" />}
       </section>

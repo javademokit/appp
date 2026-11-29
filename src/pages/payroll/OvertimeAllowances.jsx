@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Clock3, Plus, X } from 'lucide-react';
 import { api as payrollApi } from '../../payrollDesk/payrollApi';
 import { HrDataTable, HrPanelHeading, HrStatusBadge, formatMoney } from '../hrUi';
+import OvertimePayoutDetails from './OvertimePayoutDetails';
 import '../../Operations/PayrollPage.css';
 
 const today = () => {
@@ -12,6 +13,7 @@ const today = () => {
 export default function OvertimeAllowances({ canApprove, canConfigure = false, title = 'Overtime requests' }) {
   const [requests, setRequests] = useState([]);
   const [employeeAllowance, setEmployeeAllowance] = useState(null);
+  const [bankDetails, setBankDetails] = useState(null);
   const [settings, setSettings] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,6 +23,7 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
   const [dailyAllowance, setDailyAllowance] = useState('');
   const [includeInPayroll, setIncludeInPayroll] = useState({});
   const [payments, setPayments] = useState({});
+  const [payoutDetails, setPayoutDetails] = useState({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -31,12 +34,14 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
       if (canApprove) {
         setRequests(await payrollApi.overtimeRequests());
       } else {
-        const [requestList, allowance] = await Promise.all([
+        const [requestList, allowance, employeeBankDetails] = await Promise.all([
           payrollApi.myOvertimeRequests(),
           payrollApi.myOvertimeAllowance(),
+          payrollApi.myOvertimeBankDetails(),
         ]);
         setRequests(requestList);
         setEmployeeAllowance(allowance);
+        setBankDetails(employeeBankDetails);
       }
       if (canConfigure) {
         const [configuredSettings, availableRoles] = await Promise.all([
@@ -140,6 +145,24 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
     }
   };
 
+  const togglePayoutDetails = async (requestRecord) => {
+    if (payoutDetails[requestRecord.id]) {
+      setPayoutDetails((current) => {
+        const next = { ...current };
+        delete next[requestRecord.id];
+        return next;
+      });
+      return;
+    }
+    setError('');
+    try {
+      const details = await payrollApi.overtimePayoutDetails(requestRecord.id);
+      setPayoutDetails((current) => ({ ...current, [requestRecord.id]: details }));
+    } catch (requestError) {
+      setError(requestError.message || 'Could not load employee payout bank details');
+    }
+  };
+
   const paymentSummary = (row) => {
     if (row.status === 'PAID') {
       return `Paid ${row.paymentDate || ''}${row.paymentReference ? ` · ${row.paymentReference}` : ''}`;
@@ -152,7 +175,20 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
   const columns = [
     ...(canApprove ? [{ key: 'employeeName', label: 'Employee', render: (row) => (
       <span><strong>{row.employeeName || '—'}</strong><br />{row.employeeCode || '—'}</span>
-    ) }, { key: 'employeeRole', label: 'Payroll role' }] : []),
+    ) }, { key: 'employeeRole', label: 'Payroll role' }, {
+      key: 'payoutDetails',
+      label: 'Payout bank details',
+      render: (row) => row.payoutDetailsConfigured ? <div>
+        <button type="button" className="hr-text-button" onClick={() => togglePayoutDetails(row)}>
+          {payoutDetails[row.id] ? 'Hide bank details' : 'View bank details'}
+        </button>
+        {payoutDetails[row.id] && <div aria-label={`Payout bank details for ${row.employeeName}`}>
+          <div>Bank: {payoutDetails[row.id].bank || '—'}</div>
+          <div>Account: {payoutDetails[row.id].bankAccountNumber || '—'}</div>
+          <div>IFSC: {payoutDetails[row.id].ifscCode || '—'}</div>
+        </div>}
+      </div> : <span>Missing bank details</span>,
+    }] : []),
     { key: 'overtimeDate', label: 'Overtime date' },
     { key: 'hours', label: 'Hours' },
     { key: 'reason', label: 'Reason' },
@@ -176,7 +212,8 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
             Include in salary instead of separate payment
           </label>
           <button type="button" className="hr-text-button positive"
-            disabled={submitting || !(Number(row.dailyAllowance) > 0)}
+            disabled={submitting || !(Number(row.dailyAllowance) > 0)
+              || (!includeInPayroll[row.id] && !row.payoutDetailsConfigured)}
             onClick={() => decide(row, 'approve')} aria-label={`Approve ${row.employeeName}`}>
             <Check size={16} /> Approve
           </button>
@@ -199,7 +236,8 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
                 ...current,
                 [row.id]: { ...current[row.id], paymentReference: event.target.value },
               }))} />
-            <button type="button" className="hr-text-button positive" disabled={submitting}
+            <button type="button" className="hr-text-button positive"
+              disabled={submitting || !row.payoutDetailsConfigured}
               onClick={() => markPaid(row)} aria-label={`Mark paid ${row.employeeName}`}>
               <Check size={16} /> Mark paid
             </button>
@@ -252,7 +290,9 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
       {employeeAllowance?.configured
         ? `Your ${employeeAllowance.employeeRole} per-diem rate is ${formatMoney(employeeAllowance.dailyAllowance)} per overtime date.`
         : 'A per-diem rate has not been configured for your Payroll role yet; contact HR before submitting.'}
+      {!bankDetails?.configured && ' Add your bank name, account number, and IFSC code below before submitting a request.'}
     </p>}
+    {!canApprove && <OvertimePayoutDetails details={bankDetails} onSaved={refresh} />}
     {error && <div className="hr-alert error" role="alert">{error}</div>}
     {notice && <div className="hr-alert success" role="status">{notice}</div>}
     {showRequest && <form className="hr-overtime-form" onSubmit={requestAllowance}>
@@ -265,7 +305,8 @@ export default function OvertimeAllowances({ canApprove, canConfigure = false, t
       <label className="hr-field"><span>Reason *</span>
         <input name="reason" maxLength="500" required />
       </label>
-      <button className="hr-button primary" type="submit" disabled={submitting || !employeeAllowance?.configured}>
+      <button className="hr-button primary" type="submit"
+        disabled={submitting || !employeeAllowance?.configured || !bankDetails?.configured}>
         <Clock3 size={16} /> Submit overtime request
       </button>
     </form>}

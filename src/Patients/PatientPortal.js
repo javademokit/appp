@@ -3,18 +3,18 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '../API/api';
 import { doctorDepartment, doctorOptionLabel } from '../utils/doctorDisplay';
 import { downloadAppointmentConfirmation } from './appointmentConfirmation';
+import { createMedicalRecordsPdf, downloadMedicalRecordsPdf } from './medicalRecordsPdf';
 import { startPatientAppointmentCheckout } from '../PaymentPage/paymentGatewayCheckout';
 import BrandLogo from '../components/BrandLogo';
+import PatientPrescriptions from './PatientPrescriptions';
 import '../Operations/Operations.css';
+import './PatientPortal.css';
 
 const emptyAppointment = { doctorId: '', doctor: '', date: '', time: '', reason: '' };
+const emptyMedicalRecords = { consultations: [], prescriptions: [] };
 const emptyProfileForm = {
   patientAge: '', gender: '', dateOfBirth: '', patientAddress: '',
   patientPan: '', patientAadhaar: '', patientPostalCode: '',
-};
-const emptyNewPatient = {
-  patientName: '', patientAge: '', gender: '', mobileNo: '', patientAddress: '',
-  patientDateOfBirth: '', patientPostalCode: '', patientPan: '', patientAadhaar: '',
 };
 const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const normalizeGender = (value) => {
@@ -31,6 +31,7 @@ export default function PatientPortal() {
   const [selfPatientName, setSelfPatientName] = useState('');
   const [profileForm, setProfileForm] = useState(emptyProfileForm);
   const [appointments, setAppointments] = useState([]);
+  const [medicalRecords, setMedicalRecords] = useState(emptyMedicalRecords);
   const [paymentGateways, setPaymentGateways] = useState({});
   const [paymentGatewayError, setPaymentGatewayError] = useState('');
   const [requiresPatientSignIn, setRequiresPatientSignIn] = useState(false);
@@ -45,7 +46,6 @@ export default function PatientPortal() {
   const [patientMatches, setPatientMatches] = useState([]);
   const [hasSearchedPatients, setHasSearchedPatients] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState(null);
-  const [newPatient, setNewPatient] = useState(emptyNewPatient);
   const [searchingPatients, setSearchingPatients] = useState(false);
   const [loading, setLoading] = useState(true);
   const selectedDoctor = doctors.find((doctor) => doctor.id === form.doctorId);
@@ -57,13 +57,19 @@ export default function PatientPortal() {
     setLoading(true);
     setError('');
     try {
-      const [profileResponse, appointmentsResponse, doctorsResponse] = await Promise.all([
+      const [profileResponse, appointmentsResponse, doctorsResponse, medicalRecordsResponse] = await Promise.all([
         apiFetch('/patient-portal/profile'),
         apiFetch('/patient-portal/appointments'),
         apiFetch('/doctors'),
+        apiFetch('/patient-portal/medical-records'),
       ]);
-      const responses = [profileResponse, appointmentsResponse, doctorsResponse];
-      const endpoints = ['/patient-portal/profile', '/patient-portal/appointments', '/doctors'];
+      const responses = [profileResponse, appointmentsResponse, doctorsResponse, medicalRecordsResponse];
+      const endpoints = [
+        '/patient-portal/profile',
+        '/patient-portal/appointments',
+        '/doctors',
+        '/patient-portal/medical-records',
+      ];
       const results = await Promise.all(responses.map(async (response, index) => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
@@ -77,6 +83,9 @@ export default function PatientPortal() {
           }
           throw new Error(`${data.message || data.detail || data.title
             || `Request failed (${response.status})`} [${endpoints[index]}]`);
+        }
+        if (index === 3 && (!Array.isArray(data.consultations) || !Array.isArray(data.prescriptions))) {
+          throw new Error('Medical records service returned invalid records.');
         }
         return data;
       }));
@@ -94,6 +103,7 @@ export default function PatientPortal() {
       });
       setAppointments(results[1]);
       setDoctors(results[2]);
+      setMedicalRecords(results[3]);
       try {
         const gatewayResponse = await apiFetch('/patient-portal/payments/gateways');
         const gateways = await gatewayResponse.json().catch(() => ({}));
@@ -192,15 +202,13 @@ export default function PatientPortal() {
       if (patientMode === 'existing' && patientLookup.mobile.replace(/\D/g, '').length < 10) {
         throw new Error("Enter the selected patient's full mobile number to verify the booking.");
       }
-      const patientDetails = patientMode === 'new'
-        ? { ...newPatient, registerNewPatient: true }
-        : {
-          patientId: patientMode === 'existing' ? selectedPatient.patientId : profile.patientId,
-          patientName: patientMode === 'existing' ? selectedPatient.patientName : selfPatientName.trim(),
-          ...(patientMode === 'existing' ? {
-            mobileNo: patientLookup.mobile,
-          } : {}),
-        };
+      const patientDetails = {
+        patientId: patientMode === 'existing' ? selectedPatient.patientId : profile.patientId,
+        patientName: patientMode === 'existing' ? selectedPatient.patientName : selfPatientName.trim(),
+        ...(patientMode === 'existing' ? {
+          mobileNo: patientLookup.mobile,
+        } : {}),
+      };
       const response = await apiFetch('/patient-portal/appointments', {
         method: 'POST',
         body: JSON.stringify({ ...form, ...patientDetails }),
@@ -220,7 +228,6 @@ export default function PatientPortal() {
       setPatientMatches([]);
       setHasSearchedPatients(false);
       setSelectedPatient(null);
-      setNewPatient(emptyNewPatient);
       setSuccess(`Appointment booked for ${data.patientName || profile.patientName} on ${data.date} at ${data.time}. Booking number: ${data.appointmentNumber || '—'} · Token: ${data.tokenNumber ? String(data.tokenNumber).padStart(3, '0') : '—'}. Pay any outstanding fee online or at reception to confirm.`);
       await refresh();
     } catch (requestError) {
@@ -288,26 +295,118 @@ export default function PatientPortal() {
     }
   };
 
+  const downloadClinicalRecords = (records = medicalRecords) => {
+    try {
+      downloadMedicalRecordsPdf(records, profile);
+      setError('');
+      setSuccess(records === medicalRecords
+        ? 'Your medical records PDF was downloaded.'
+        : 'Consultation record PDF was downloaded.');
+    } catch (downloadError) {
+      setError(downloadError.message || 'Could not download medical records');
+    }
+  };
+
+  const viewClinicalRecords = (records = medicalRecords) => {
+    let pdfUrl;
+    try {
+      pdfUrl = window.URL.createObjectURL(createMedicalRecordsPdf(records, profile));
+      const previewWindow = window.open(pdfUrl, '_blank');
+      if (!previewWindow) {
+        window.URL.revokeObjectURL(pdfUrl);
+        throw new Error('Your browser blocked the records PDF. Allow pop-ups and try again.');
+      }
+      const releasePdfUrl = () => window.URL.revokeObjectURL(pdfUrl);
+      previewWindow.addEventListener?.('afterprint', releasePdfUrl, { once: true });
+      previewWindow.addEventListener?.('beforeunload', releasePdfUrl, { once: true });
+      setError('');
+      setSuccess('Your medical record PDF opened in a new tab. Use the PDF viewer to print it.');
+    } catch (viewError) {
+      setError(viewError.message || 'Could not open medical records');
+    }
+  };
+
+  const linkedPrescriptions = (consultation) => medicalRecords.prescriptions.filter((prescription) => (
+    prescription.consultationId === consultation.id
+    || (consultation.appointmentId && prescription.appointmentId === consultation.appointmentId)
+  ));
+  const unlinkedPrescriptions = medicalRecords.prescriptions.filter((prescription) => (
+    !medicalRecords.consultations.some((consultation) => (
+      prescription.consultationId === consultation.id
+      || (consultation.appointmentId && prescription.appointmentId === consultation.appointmentId)
+    ))
+  ));
+  const advisedTests = medicalRecords.consultations.flatMap((consultation) => {
+    const orders = Array.isArray(consultation.labOrders)
+      ? consultation.labOrders
+      : String(consultation.labOrders || '').split(/\n|,/);
+    return orders.map((name) => String(name || '').trim()).filter(Boolean).map((name) => ({
+      name,
+      diagnosis: consultation.diagnosis,
+      createdAt: consultation.createdAt,
+      consultationId: consultation.id,
+    }));
+  });
+  const prescriptionVisits = [
+    ...medicalRecords.consultations.map((consultation) => {
+      const prescriptions = linkedPrescriptions(consultation);
+      const tests = (Array.isArray(consultation.labOrders)
+        ? consultation.labOrders
+        : String(consultation.labOrders || '').split(/\n|,/))
+        .map((name) => String(name || '').trim()).filter(Boolean)
+        .map((name) => ({ name, consultationId: consultation.id }));
+      return {
+        id: consultation.id || consultation.appointmentId,
+        diagnosis: consultation.diagnosis,
+        date: consultation.createdAt ? new Date(consultation.createdAt).toLocaleDateString() : 'Date not recorded',
+        medicines: prescriptions.flatMap((prescription) => prescription.medications || []),
+        tests,
+        consultation,
+        prescriptions,
+        records: { consultations: [consultation], prescriptions },
+      };
+    }),
+    ...unlinkedPrescriptions.map((prescription) => ({
+      id: prescription.id,
+      diagnosis: prescription.diagnosis || 'Medication prescription',
+      date: prescription.createdAt ? new Date(prescription.createdAt).toLocaleDateString() : 'Date not recorded',
+      medicines: prescription.medications || [],
+      tests: [],
+      consultation: null,
+      prescriptions: [prescription],
+      records: { consultations: [], prescriptions: [prescription] },
+    })),
+  ];
+
   return (
-    <section className="workflow-page" aria-labelledby="patient-portal-title" aria-busy={loading}>
-      <header className="workflow-header">
+    <main className="workflow-page patient-portal-workspace" aria-labelledby="patient-portal-title" aria-busy={loading}>
+      <header className="patient-portal-header">
         <div className="patient-portal-brand">
           <BrandLogo />
-          <div><p className="workflow-eyebrow">Patient self-service</p><h1 id="patient-portal-title">Patient portal</h1><p>Manage appointments linked to your existing medical record.</p></div>
+          <div><strong>Medora AI Health Care</strong><span id="patient-portal-title">Patient portal · prescriptions and appointments</span></div>
         </div>
-        <button className="workflow-button subtle" type="button" onClick={refresh} disabled={loading}>Refresh</button>
+        <div className="patient-portal-account">
+          {profile && <div><strong>{profile.patientName}</strong></div>}
+          <button className="workflow-button subtle" type="button" onClick={refresh} disabled={loading}>Refresh</button>
+        </div>
       </header>
+      <div className="patient-portal-content">
       {error && <div className="workflow-alert error" role="alert">
         {error}{requiresPatientSignIn && <> <Link to="/PatientLogin">Sign in to the patient portal</Link>.</>}
       </div>}
       {success && <div className="workflow-alert success" role="status">{success}</div>}
 
-      {profile && <form className="workflow-form-panel" onSubmit={saveProfile}>
+      {profile && <section className="patient-portal-patient-heading" aria-label="Patient details">
+        <div>
+          <h2>{profile.patientName}</h2>
+          <p>{profile.patientAge || 'Age not recorded'} yrs, {profile.gender || 'Gender not recorded'}</p>
+        </div>
+        <strong>Patient ID: {profile.patientId}</strong>
+      </section>}
+
+      {profile && <form className="workflow-form-panel patient-profile-form" onSubmit={saveProfile}>
         <div className="workflow-panel-heading"><div><h2>Your patient profile</h2>
           <p>Keep your health details up to date. Your profile is linked to your verified account email. PAN and Aadhaar are optional, encrypted when saved, and shown only in masked form; leave them blank to keep existing values.</p></div></div>
-        <div className="patient-portal-profile">
-          <strong>{profile.patientName}</strong><span>Patient ID: {profile.patientId}</span>
-        </div>
         <div className="workflow-form-grid">
           <label>Age<input type="number" min="0" max="150" step="1" required value={profileForm.patientAge}
             onChange={(event) => setProfileForm({ ...profileForm, patientAge: event.target.value })} /></label>
@@ -344,7 +443,7 @@ export default function PatientPortal() {
         </div>
       </form>}
 
-      <form className="workflow-form-panel" onSubmit={bookAppointment}>
+      <form className="workflow-form-panel patient-booking-form" onSubmit={bookAppointment}>
         <div className="workflow-panel-heading"><div><h2>Book an appointment</h2><p>You can book directly without saving profile details first. Patient name is required for every booking. Choose an available doctor and time; pay any outstanding fee online or at reception.</p></div></div>
         <div className="workflow-form-grid">
           <label className="workflow-form-wide">Book for
@@ -355,11 +454,9 @@ export default function PatientPortal() {
               setPatientMatches([]);
               setHasSearchedPatients(false);
               setSelectedPatient(null);
-              setNewPatient(emptyNewPatient);
             }}>
               <option value="self">Myself — {profile?.patientName || 'signed-in patient'}</option>
               <option value="existing">An existing patient</option>
-              <option value="new">A new patient</option>
             </select>
           </label>
           {patientMode === 'self' && <>
@@ -415,41 +512,10 @@ export default function PatientPortal() {
             </fieldset>}
             {hasSearchedPatients && patientMatches.length === 0
               && !searchingPatients && <p className="workflow-form-wide" role="status">
-                No matching patient found{patientLookupMode === 'name-mobile' || patientLookup.mobile.trim() ? ' for those details' : ''}. If this is a new patient, choose “A new patient”.
+                No matching patient found{patientLookupMode === 'name-mobile' || patientLookup.mobile.trim() ? ' for those details' : ''}. Contact hospital staff to register a new patient.
               </p>}
             {selectedPatient && !patientLookup.mobile.trim()
               && <p className="workflow-form-wide" role="status">Enter the selected patient’s full mobile number to verify their record before booking.</p>}
-          </>}
-          {patientMode === 'new' && <>
-            <p className="workflow-form-wide">Enter the new patient’s details. They will receive a separate Patient ID; this will not change your signed-in profile.</p>
-            <label>Patient name<input required value={newPatient.patientName}
-              onChange={(event) => setNewPatient({ ...newPatient, patientName: event.target.value })} /></label>
-            <label>Age<input required type="number" min="0" max="120" step="1" value={newPatient.patientAge}
-              onChange={(event) => setNewPatient({ ...newPatient, patientAge: event.target.value })} /></label>
-            <label>Date of birth<input type="date" max={localDate(new Date())}
-              value={newPatient.patientDateOfBirth}
-              onChange={(event) => setNewPatient({ ...newPatient, patientDateOfBirth: event.target.value })} /></label>
-            <label>Gender<select required value={newPatient.gender}
-              onChange={(event) => setNewPatient({ ...newPatient, gender: event.target.value })}>
-              <option value="">Select gender</option><option value="Female">Female</option>
-              <option value="Male">Male</option><option value="Other">Other</option>
-            </select></label>
-            <label>Mobile number<input required type="tel" autoComplete="tel" value={newPatient.mobileNo}
-              onChange={(event) => setNewPatient({ ...newPatient, mobileNo: event.target.value })} /></label>
-            <label className="workflow-form-wide">Address<textarea rows="2" value={newPatient.patientAddress}
-              onChange={(event) => setNewPatient({ ...newPatient, patientAddress: event.target.value })} /></label>
-            <label>Postal code<input type="text" inputMode="numeric" autoComplete="postal-code"
-              maxLength="6" pattern="[1-9][0-9]{5}" title="Enter a valid 6-digit Indian PIN code"
-              value={newPatient.patientPostalCode}
-              onChange={(event) => setNewPatient({ ...newPatient, patientPostalCode: event.target.value })} /></label>
-            <label>PAN (optional)<input type="text" autoComplete="off" maxLength="10"
-              pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" title="Enter PAN in the format ABCDE1234F"
-              value={newPatient.patientPan}
-              onChange={(event) => setNewPatient({ ...newPatient, patientPan: event.target.value })} /></label>
-            <label>Aadhaar number (optional)<input type="text" inputMode="numeric" autoComplete="off" maxLength="14"
-              pattern="[0-9 -]{12,14}" title="Enter a 12-digit Aadhaar number"
-              value={newPatient.patientAadhaar}
-              onChange={(event) => setNewPatient({ ...newPatient, patientAadhaar: event.target.value })} /></label>
           </>}
           <label>Doctor<select required value={form.doctorId} onChange={(event) => {
             const doctor = doctors.find((entry) => entry.id === event.target.value);
@@ -470,7 +536,7 @@ export default function PatientPortal() {
         <div className="workflow-form-actions"><button className="workflow-button primary" disabled={busy || loading || loadingAvailability || !availableTimes.includes(form.time)}>{busy ? 'Booking…' : 'Book appointment'}</button></div>
       </form>
 
-      <section className="workflow-panel">
+      <section className="workflow-panel patient-appointments-panel">
         <div className="workflow-panel-heading"><div><h2>Your appointments</h2><p>Bookings associated with your Patient ID.</p></div></div>
         {loading ? <div className="workflow-empty">Loading appointments…</div> : !appointments.length ? <div className="workflow-empty">No appointments found.</div> : <div className="workflow-table-wrap"><table className="workflow-table">
           <thead><tr><th>Appointment ID</th><th>Token number</th><th>Date</th><th>Time</th><th>Doctor</th><th>Reason</th><th>Payment</th><th>Status</th><th>Confirmation</th></tr></thead>
@@ -509,6 +575,35 @@ export default function PatientPortal() {
             : 'Online payment is currently unavailable. Please pay any outstanding balance at reception.'}
         </p>}
       </section>
-    </section>
+
+      <section className="workflow-panel patient-medical-records" aria-labelledby="patient-prescriptions-title">
+        <div className="patient-records-toolbar">
+          <button className="workflow-button subtle" type="button" disabled={loading
+            || (!medicalRecords.consultations.length && !medicalRecords.prescriptions.length)}
+            onClick={() => viewClinicalRecords()}>
+            View / print all records
+          </button>
+          <button className="workflow-button subtle" type="button" disabled={loading
+            || (!medicalRecords.consultations.length && !medicalRecords.prescriptions.length)}
+            onClick={() => downloadClinicalRecords()}>
+            Download all records
+          </button>
+          <button className="workflow-button subtle" type="button" onClick={refresh} disabled={loading}>
+            Refresh records
+          </button>
+        </div>
+        <PatientPrescriptions
+          patient={profile || {}}
+          doctor={null}
+          visits={prescriptionVisits}
+          tests={advisedTests}
+          loading={loading}
+          error=""
+          onPrint={(visit) => viewClinicalRecords(visit.records)}
+          onDownload={(visit) => downloadClinicalRecords(visit.records)}
+        />
+      </section>
+      </div>
+    </main>
   );
 }

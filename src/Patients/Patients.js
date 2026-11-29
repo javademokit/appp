@@ -10,6 +10,7 @@ export default function Patients() {
   const [wards, setWards] = useState([]);
   const [nurseSelections, setNurseSelections] = useState({});
   const [canAssignNurse, setCanAssignNurse] = useState(false);
+  const [canRegisterPatient, setCanRegisterPatient] = useState(false);
   const [bedPreference, setBedPreference] = useState({ acType: '', category: '' });
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -17,6 +18,11 @@ export default function Patients() {
   const [assigningPatientId, setAssigningPatientId] = useState('');
   const [showAdmissionForm, setShowAdmissionForm] = useState(false);
   const [admissionForm, setAdmissionForm] = useState({ patientId: '', wardId: '', roomId: '', bedId: '' });
+  const [showRegistrationForm, setShowRegistrationForm] = useState(false);
+  const [registrationForm, setRegistrationForm] = useState({
+    patientName: '', patientAge: '', dateOfBirth: '', gender: '', patientEmailId: '',
+    patientmobileNo: '', patientAddress: '',
+  });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -57,10 +63,14 @@ export default function Patients() {
         ? nurseData.filter((nurse) => nurse.profileComplete && nurse.status === 'ACTIVE')
         : []);
       setWards(wardResponse.ok && Array.isArray(wardData) ? wardData : []);
-      setCanAssignNurse(userResponse.ok && Array.isArray(userData.roles) && userData.roles.some((role) => (
-        ['SUPER_ADMIN', 'HOSPITAL_ADMIN', 'CLINIC_ADMIN', 'CRM_EXECUTIVE'].includes(
-          String(role).trim().toUpperCase().replace(/^ROLE_/, ''),
-        )
+      const roles = userResponse.ok && Array.isArray(userData.roles)
+        ? userData.roles.map((role) => String(role).trim().toUpperCase().replace(/^ROLE_/, ''))
+        : [];
+      setCanAssignNurse(roles.some((role) => (
+        ['SUPER_ADMIN', 'HOSPITAL_ADMIN', 'CLINIC_ADMIN', 'CRM_EXECUTIVE'].includes(role)
+      )));
+      setCanRegisterPatient(roles.some((role) => (
+        ['SUPER_ADMIN', 'HOSPITAL_ADMIN', 'CLINIC_ADMIN', 'RECEPTIONIST', 'CRM_EXECUTIVE'].includes(role)
       )));
       setNurseSelections(Object.fromEntries(
         sortedPatients.map((patient) => [patient.patientId, patient.patientNurseId || '']),
@@ -81,6 +91,42 @@ export default function Patients() {
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  const submitRegistration = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setSuccess('');
+    try {
+      const response = await apiFetch('/patients', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...registrationForm,
+          patientAge: registrationForm.patientAge,
+          dateOfBirth: registrationForm.dateOfBirth || null,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const validationErrors = Array.isArray(data.errors)
+          ? data.errors.map((entry) => entry.defaultMessage || entry.message || entry).filter(Boolean).join('; ')
+          : '';
+        throw new Error(data.message || data.detail || data.title || validationErrors
+          || `Could not register patient (${response.status})`);
+      }
+      setRegistrationForm({
+        patientName: '', patientAge: '', dateOfBirth: '', gender: '', patientEmailId: '',
+        patientmobileNo: '', patientAddress: '',
+      });
+      setShowRegistrationForm(false);
+      await refresh();
+      setSuccess(`${data.patientName} registered with Patient ID ${data.patientId}.`);
+    } catch (requestError) {
+      setError(requestError.message || 'Could not register patient');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submitAdmission = async (event) => {
     event.preventDefault();
@@ -221,12 +267,15 @@ export default function Patients() {
         <div>
           <p className="workflow-eyebrow">Patient records</p>
           <h1 id="patients-title">Patients</h1>
-          <p>Each patient is registered when an appointment is booked and identified by one permanent Patient ID.</p>
+          <p>Register patients here before booking appointments. Each patient receives one permanent Patient ID.</p>
         </div>
         <div className="workflow-toolbar-actions">
           <button className="workflow-button subtle" type="button" onClick={refresh} disabled={loading}>
             <RefreshCw size={15} /> Refresh
           </button>
+          {canRegisterPatient && <button className="workflow-button primary" type="button" onClick={() => setShowRegistrationForm((shown) => !shown)}>
+            Add patient
+          </button>}
           <button className="workflow-button primary" type="button" onClick={() => setShowAdmissionForm((shown) => !shown)}>
             Admit existing patient
           </button>
@@ -235,6 +284,35 @@ export default function Patients() {
 
       {error && <div className="workflow-alert error" role="alert">{error}</div>}
       {success && <div className="workflow-alert success" role="status">{success}</div>}
+
+      {showRegistrationForm && canRegisterPatient && <form className="workflow-form-panel" onSubmit={submitRegistration}>
+        <div className="workflow-panel-heading"><div><h2>Register patient</h2><p>Hospital staff create patient records; entering an email links an existing patient account to this record.</p></div><button className="workflow-button subtle" type="button" onClick={() => setShowRegistrationForm(false)}>Cancel</button></div>
+        <div className="workflow-form-grid">
+          <label>Patient name<input required maxLength="150" value={registrationForm.patientName}
+            onChange={(event) => setRegistrationForm({ ...registrationForm, patientName: event.target.value })} /></label>
+          <label>Mobile number<input required type="tel" maxLength="30" autoComplete="tel" value={registrationForm.patientmobileNo}
+            onChange={(event) => setRegistrationForm({ ...registrationForm, patientmobileNo: event.target.value })} /></label>
+          <label>Email (optional)<input type="email" maxLength="254" autoComplete="email" value={registrationForm.patientEmailId}
+            onChange={(event) => setRegistrationForm({ ...registrationForm, patientEmailId: event.target.value })} /></label>
+          <label>Age<input type="number" min="0" max="150" step="1" value={registrationForm.patientAge}
+            onChange={(event) => setRegistrationForm({ ...registrationForm, patientAge: event.target.value })} /></label>
+          <label>Date of birth<input type="date" max={new Date().toISOString().slice(0, 10)}
+            value={registrationForm.dateOfBirth}
+            onChange={(event) => setRegistrationForm({ ...registrationForm, dateOfBirth: event.target.value })} /></label>
+          <label>Gender<select value={registrationForm.gender}
+            onChange={(event) => setRegistrationForm({ ...registrationForm, gender: event.target.value })}>
+            <option value="">Select gender</option><option value="Female">Female</option>
+            <option value="Male">Male</option><option value="Other">Other</option>
+          </select></label>
+          <label className="workflow-form-wide">Address<textarea rows="2" maxLength="500" value={registrationForm.patientAddress}
+            onChange={(event) => setRegistrationForm({ ...registrationForm, patientAddress: event.target.value })} /></label>
+        </div>
+        <div className="workflow-form-actions">
+          <button className="workflow-button primary" type="submit" disabled={busy}>
+            {busy ? 'Registering…' : 'Register patient'}
+          </button>
+        </div>
+      </form>}
 
       {showAdmissionForm && <form className="workflow-form-panel" onSubmit={submitAdmission}>
         <div className="workflow-panel-heading"><div><h2>Admit patient</h2><p>Admission attaches to an existing patient record and preserves their Patient ID.</p></div><button className="workflow-button subtle" type="button" onClick={() => setShowAdmissionForm(false)}>Cancel</button></div>

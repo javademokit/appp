@@ -37,9 +37,9 @@ export const normalizeRoles = (roles) => (Array.isArray(roles) ? roles : [])
 export const getPortalPathForRoles = (roles) => {
   const normalizedRoles = normalizeRoles(roles);
   if (normalizedRoles.some((role) => ADMIN_ROLES.includes(role))) return '/AdminDashboard';
+  if (normalizedRoles.includes(ROLES.PATIENT)) return '/PatientPortal';
   if (normalizedRoles.includes(ROLES.DOCTOR)) return '/DoctorDashboard';
   if (normalizedRoles.some((role) => STAFF_ROLES.includes(role))) return '/HospitalDashboard';
-  if (normalizedRoles.includes(ROLES.PATIENT)) return '/PatientPortal';
   return null;
 };
 

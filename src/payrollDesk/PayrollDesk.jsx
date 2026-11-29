@@ -25,7 +25,7 @@ export default function PayrollDesk({ initialTab = "dash" }) {
   const monthLabel = months.find((m) => m.value === month).label;
   const tabs = [
     ...TABS,
-    ...(canReviewOvertime ? [["overtime", "Overtime"]] : []),
+    ...(canReviewOvertime ? [["overtime", "Overtime approvals"]] : []),
     ...(canReviewLeaves ? [["leave", "Leave approvals"]] : []),
   ];
 

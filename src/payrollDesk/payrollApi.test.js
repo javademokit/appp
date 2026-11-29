@@ -148,6 +148,55 @@ test("overtime submissions use the Payroll API and include the request CSRF toke
   }));
 });
 
+test("employees load and save their own overtime payout bank details", async () => {
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ bank: "Example Bank", configured: true }) });
+
+  await expect(api.myOvertimeBankDetails()).resolves.toEqual({
+    bank: "Example Bank",
+    configured: true,
+  });
+  expect(global.fetch).toHaveBeenCalledWith(
+    "http://localhost:8080/api/overtime-requests/bank-details",
+    expect.objectContaining({ credentials: "include" }),
+  );
+
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "masked" }) })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ configured: true }) });
+  await api.saveMyOvertimeBankDetails({
+    bank: "Example Bank",
+    bankAccountNumber: "123456789012",
+    ifscCode: "HDFC0001234",
+  });
+
+  expect(global.fetch).toHaveBeenNthCalledWith(2,
+    "http://localhost:8080/api/overtime-requests/bank-details",
+    expect.objectContaining({
+      method: "PUT",
+      credentials: "include",
+      headers: expect.objectContaining({ "X-XSRF-TOKEN": "raw-csrf-cookie" }),
+    }));
+});
+
+test("reviewers can fetch payout details for a specific overtime request", async () => {
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({ bank: "Example Bank", bankAccountNumber: "123456789012", ifscCode: "HDFC0001234" }),
+  });
+
+  await expect(api.overtimePayoutDetails("ot-1")).resolves.toEqual({
+    bank: "Example Bank",
+    bankAccountNumber: "123456789012",
+    ifscCode: "HDFC0001234",
+  });
+  expect(global.fetch).toHaveBeenCalledWith(
+    "http://localhost:8080/api/overtime-requests/ot-1/payout-details",
+    expect.objectContaining({ credentials: "include" }),
+  );
+});
+
 test("separate overtime payouts are recorded through the Payroll API", async () => {
   global.fetch = jest.fn()
     .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "masked" }) })
@@ -163,5 +212,19 @@ test("separate overtime payouts are recorded through the Payroll API", async () 
     expect.objectContaining({
       method: "PUT",
       headers: expect.objectContaining({ "X-XSRF-TOKEN": "raw-csrf-cookie" }),
+    }));
+});
+
+test("HR allowance setup saves a role-based daily rate through Payroll", async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "masked" }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ employeeRole: "Doctor" }) });
+
+    await api.saveOvertimeSetting({ employeeRole: "Doctor", dailyAllowance: 10000 });
+
+    expect(global.fetch).toHaveBeenNthCalledWith(2, "http://localhost:8080/api/overtime-settings", expect.objectContaining({
+      method: "PUT",
+      headers: expect.objectContaining({ "X-XSRF-TOKEN": "raw-csrf-cookie" }),
+      body: JSON.stringify({ employeeRole: "Doctor", dailyAllowance: 10000 }),
     }));
 });

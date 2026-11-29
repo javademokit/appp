@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api as payrollApi } from '../payrollDesk/payrollApi';
+import OvertimePayoutDetails from '../pages/payroll/OvertimePayoutDetails';
 
 const today = () => {
   const date = new Date();
@@ -18,6 +19,7 @@ const label = (value) => String(value || 'PENDING').replaceAll('_', ' ').toLower
 export default function DoctorOvertime() {
   const [requests, setRequests] = useState([]);
   const [allowance, setAllowance] = useState(null);
+  const [bankDetails, setBankDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -27,12 +29,14 @@ export default function DoctorOvertime() {
     setLoading(true);
     setError('');
     try {
-      const [requestList, employeeAllowance] = await Promise.all([
+      const [requestList, employeeAllowance, employeeBankDetails] = await Promise.all([
         payrollApi.myOvertimeRequests(),
         payrollApi.myOvertimeAllowance(),
+        payrollApi.myOvertimeBankDetails(),
       ]);
       setRequests(requestList);
       setAllowance(employeeAllowance);
+      setBankDetails(employeeBankDetails);
     } catch (requestError) {
       setError(requestError.message || 'Could not load overtime requests.');
     } finally {
@@ -71,6 +75,7 @@ export default function DoctorOvertime() {
         <div><h2>Apply for overtime</h2>
           <p>Request payment for overtime already worked. Separate payment is the default.</p></div>
       </div>
+      <OvertimePayoutDetails details={bankDetails} onSaved={refresh} />
       <form className="doctor-overtime-form" onSubmit={submit}>
         <label>Overtime date
           <input aria-label="Overtime date" name="overtimeDate" type="date" max={today()} required />
@@ -82,15 +87,16 @@ export default function DoctorOvertime() {
           <textarea aria-label="Reason" name="reason" maxLength="500" required />
         </label>
         <button className="doctor-submit" type="submit"
-          disabled={submitting || !allowance?.configured || loading}>
+          disabled={submitting || !allowance?.configured || !bankDetails?.configured || loading}>
           {submitting ? 'Submitting…' : 'Submit overtime request'}
         </button>
       </form>
       <p className="doctor-overtime-note">
         {allowance?.configured
-          ? `Your ${allowance.employeeRole} per-diem rate is ${formatMoney(allowance.dailyAllowance)} per overtime date. Each request covers one completed date.`
+          ? `Your ${allowance.employeeRole} per-diem rate is ${formatMoney(allowance.dailyAllowance)} per overtime date. Each request covers one completed date; hours are recorded for review and do not change the daily rate.`
           : 'A per-diem rate has not been configured for your Payroll role yet; contact HR before submitting.'}
         {' '}Payroll may optionally include the approved amount in your salary instead of paying it separately.
+        {' '}Save payout bank details above before submitting.
       </p>
       {error && <p className="doctor-alert error" role="alert">{error}</p>}
       {notice && <p className="doctor-alert success" role="status">{notice}</p>}
